@@ -12,30 +12,34 @@
 
 ## 一个循环
 
+家长只做两件事：拍照发过来、把卷子打印给孩子。每一轮 agent 跑一条命令 `learner.py round <孩子> <本轮.json>`，回给家长两三句话，需要时再加一份卷子。
+
 | 步 | 做什么 | 工具 |
 |---|---|---|
-| 识别 | 整页逐题记：题号、题干、孩子写的、对错、涂改；错题切图 | `learner.py add`（自动收照片、切图） |
-| 归因 | 错因分四类（概念 / 方法 / 触发 / 习惯），落到一句能被否掉的话 | `taxonomy_lookup.py` 查课标与误解研究 |
-| 举一反三 | 按配方出一两页：搭桥、变式、换外壳、对照、原题、复查 | `learner.py next` → `paperkit.mjs` |
-| 回收 | 做完的卷子逐题对答案和预写错答；之后的学校作业里认出同类题 | `learner.py collect` |
-| 错题本 | 新错 → 练习中 → 已掌握 → 归档，或复发；到期自动排进下一张卷子 | `learner.py due / book` |
+| 识别 | 整页逐题记：题号、题干、孩子写的、对错、涂改；错题切图，要重做的原题涂白作答区 | `round`（自动收照片、切图） |
+| 归因 | 错因分四类（概念 / 方法 / 触发 / 习惯），落到一句能被否掉的话；分不清就并列几个候选，出判别题排除 | `taxonomy_lookup.py` 查课标、先修与误解研究 |
+| 举一反三 | 按配方出一两页：搭桥、变式、换外壳、对照、原题、复查、前置；答案页顶上给家长一框 | `round` 给配方 → `paperkit.mjs` |
+| 回收 | 做完的卷子逐题对答案和预写错答，判别题自动判谁输谁赢；之后的学校作业里认出同类题 | `round` |
+| 错题本 | 新错 → 练习中 → 已掌握 → 归档，或复发；练不过换路、三张不过请家长当面讲；到期复查先等学校作业 | `错题本.html`（每轮自动刷新） |
 
 ## 仓库结构
 
 | 路径 | 是什么 |
 |---|---|
-| `SKILL.md` | 给 AI 的说明：主流程五步、每步做到什么程度、几条不做的事 |
-| `scripts/learner.py` | 错题本：写入、切图、回收对账、状态推算、到期与下一张卷子 |
+| `SKILL.md` | 给 AI 的说明：一进一出、每轮五步、几条不做的事（细则在 references/） |
+| `scripts/learner.py` | 错题本：`round` 一轮做完写入、切图、回收对账、判别、状态推算、下一张卷子和给家长的话 |
 | `scripts/paperkit.mjs` | 出卷：错因声明、key / wrong 检查、超纲、泄题、字数、溢出；学生卷与答案分两个 PDF，另写错题本记录 |
 | `scripts/recipes.json` | 举一反三配方：每类错因出哪几类题、各几道（learner.py 与 paperkit 共用） |
 | `scripts/taxonomy_lookup.py` | 查图谱：课标骨架（cn-math）与误解研究（Marble） |
 | `scripts/selftest.py` | 自测：错题本规则、切图、回收、出卷检查、全部范例构建 |
 | `scripts/learner_map.py`、`scripts/dashboard.py` + `scripts/dashboard/` | 两个视图：静态知识地图、3D 知识图谱工作台 |
-| `references/learner-record.md` | 错题本的格式 |
+| `references/learner-record.md` | 错题本与本轮.json 的格式 |
+| `references/reading-and-attribution.md` | 识别与归因的细则：读法经验、判别、前置探测 |
+| `references/paper-rules.md` | 出卷的细则：配方、硬要求、答案页、换路与当面讲 |
 | `references/question-patterns.md` | 题型构造的想法库、已见的误解模式 |
 | `references/taxonomy-source.md` | 两个图谱来源：怎么查、许可、可信度、测过的版本 |
 | `references/dashboard.md` | 3D 工作台的说明 |
-| `examples/loop-demo/` | 完整循环演示（虚构的孩子），新写法以它为准 |
+| `examples/loop-demo/` | 完整循环演示（虚构的孩子）和 `两种失败.py`，新写法以它为准 |
 | `examples/` 其余四个 | 早期的深度诊断案例（看归因能追多深） |
 
 ## 快速开始
@@ -52,13 +56,9 @@ git clone https://github.com/withmarbleapp/os-taxonomy ~/workspace/.os-taxonomy
 ```bash
 python3 scripts/selftest.py                     # 自测；--quick 只测错题本
 
-python3 scripts/learner.py add  <孩子> 识别.json  # 一次作业的识别结果
-python3 scripts/learner.py next <孩子>           # 下一张卷子该出什么
-node    <卷子目录>/build_worksheet.mjs            # 出卷：学生卷、答案、paper.json
-python3 scripts/learner.py add  <孩子> p1.paper.json
-python3 scripts/learner.py collect <孩子> 回收.json
-python3 scripts/learner.py due  <孩子>           # 到期该练、该复查的
-python3 scripts/learner.py book <孩子> --html    # 带切图的错题本
+python3 scripts/learner.py round <孩子> 本轮.json   # 每一轮就这一条：作业识别、收回的卷子都放进本轮.json
+node    <卷子目录>/出卷.mjs                       # 照「给出卷」出卷；meta.child 写了就自动登记
+python3 examples/loop-demo/两种失败.py            # 看卡住换路、遗忘复发、判别查清怎么走
 ```
 
 孩子的档案默认放在 `~/Documents/错题图谱/<孩子>/`（可用 `MD_LEARNERS` 另指），不在仓库里。

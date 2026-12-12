@@ -1,7 +1,7 @@
 // 循环演示 · 第二步：给两个错因出一张举一反三卷（孩子是虚构的「示例」）。
 // 读法：先看数学（答案和每种错答都是参数的函数），再看错因声明，然后顺着卷面往下读。
 // 运行：node build_worksheet.mjs   →  p1-学生卷.pdf、p1-答案.pdf、p1.paper.json
-//       python3 ../../scripts/learner.py add 示例 p1.paper.json
+//       python3 ../../scripts/learner.py round 示例 p1.paper.json   （真实使用时 meta 里写 child，构建完自动登记）
 
 import { fileURLToPath } from "node:url";
 import { Paper, answerBox, bar, circle, frac } from "../../scripts/paperkit.mjs";
@@ -86,6 +86,6 @@ P.section("原题再做", { nodes: ["cnm_p227"] })
 P.parent("答案与对照", "对着改。写成「如果写成」那一栏的样子，说明还是原来那个想法；表里没有的写法照抄下来，拍照时一起拍。")
   .heading("答案").answers()
   .heading("对照表").judge()
-  .heading("图谱").coverage();
+  .newPage().heading("图谱").coverage();
 
 P.build(fileURLToPath(new URL("./p1", import.meta.url)));

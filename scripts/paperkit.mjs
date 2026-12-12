@@ -16,11 +16,11 @@
 // 答案同源（答案是题目参数的函数）由出卷脚本保证：key / wrong 写成参数的算式，不写死数。
 // examples/ 下的脚本是调用示例。
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const RECIPES = JSON.parse(readFileSync(new URL("./recipes.json", import.meta.url), "utf-8"));
 export const ROLES = Object.keys(RECIPES.roles);
@@ -254,6 +254,7 @@ export class Paper {
    *   gap         每道题后面的留白（毫米），调全卷松紧用，默认 0
    *   full        满分。给了就计分并配平；不给（默认）卷面不出现分数
    *   stemLimit   每道题题干的汉字上限，默认按年级（recipes.json 的 stem_limit）
+   *   child       孩子的称呼：给了就在构建后自动登记进他的错题本
    */
   constructor(meta) {
     this.#meta = { full: null, numbering: "section", scoreTable: false, gap: 0,
@@ -268,11 +269,17 @@ export class Paper {
     return this;
   }
 
-  /** 声明本卷练的错因：[{ id, kind, claim, mode: "练" | "复查", pending }]。learner.py next 会打印这一行。 */
+  /**
+   * 声明本卷练的错因：[{ id, kind, claim, mode, pending, ask, talk }]。learner.py round / next 会打印这一行。
+   *   mode   练 | 判别 | 复查 | 换路 | 当面讲（照 learner 给的抄）
+   *   ask    答案页顶上给家长的一句追问；不写就按类别取 recipes.json 的 ask
+   *   talk   当面讲时给家长的 5 分钟（几句话：先做什么、问什么、看到什么就停）
+   */
   causes(list) {
     for (const { id, ...cause } of list) {
       if (!RECIPES.kinds[cause.kind]) throw new Error(`错因 ${id} 的类别「${cause.kind}」不认识；可用：${Object.keys(RECIPES.kinds).join("、")}`);
       this.#causes.set(id, { mode: "练", ...cause });
+      if (cause.mode === "当面讲" && !cause.talk) throw new Error(`错因 ${id} 要当面讲：写 talk，给家长的 5 分钟怎么做。`);
     }
     return this;
   }
@@ -300,15 +307,16 @@ export class Paper {
    *   cause    挂哪个错因（声明了错因的卷子必填）     role   用途：判别 / 搭桥 / 变式 / 换外壳 / 对照 / 原题 / 复查
    *   wrong    还是原来那个想法会写成什么（判别题写成 { "想法A": 答案, "想法B": 答案 }）
    *   choice   选择题、圈一圈：答案本来就印在选项里，不查泄题
+   *   ask      这道题做错时，家长问的一句话（不写用错因的 ask）
    *   pts      分值，计分卷才要
    * 题干里的 {分} 在计分卷上换成「（n 分）」，不计分时删去；后续各行缩进排在题干下；air 是各行之间额外的留白（毫米）。
    */
-  q({ pts, ans, key, accept = [], cause, role, wrong, choice = false, air = 0 }, stem, ...lines) {
+  q({ pts, ans, key, accept = [], cause, role, wrong, choice = false, ask, air = 0 }, stem, ...lines) {
     const section = this.#sections.at(-1);
     if (!section) throw new Error("先开大题（section），再出题。");
     const head = plainText(stem).slice(0, 16);
     if (ans == null && key == null) throw new Error(`「${head}…」没有答案。每道题都要在出题时交出答案。`);
-    const question = { pts, ans: ans ?? escapeHtml(key), key, accept, cause, role, wrong, choice, section, stem, lines };
+    const question = { pts, ans: ans ?? escapeHtml(key), key, accept, cause, role, wrong, choice, ask, section, stem, lines };
     if (this.#causes.size) this.#checkItem(question, head);
     section.questions.push(question);
     this.#student.push(() => {
@@ -332,12 +340,17 @@ export class Paper {
     }
     if (q.wrong == null) return;
     if (typeof q.wrong === "object") {
+      // 判别：几种想法写出的答案两两不同。其中一种正好写对也可以（写对本身就是信号），但不能都写对
       const values = Object.entries(q.wrong);
-      const seen = new Map([[norm(q.key), "对的答案"]]);
+      const seen = new Map();
       for (const [name, value] of values) {
         const k = norm(value);
         if (seen.has(k)) throw new Error(`${where}分不开「${name}」和「${seen.get(k)}」：两者都会写成 ${value}。换个参数。`);
         seen.set(k, name);
+      }
+      if (values.length < 2) throw new Error(`${where}判别题至少要两种想法：{ 错因A: 答案, 错因B: 答案 }。`);
+      if (values.every(([, value]) => norm(value) === norm(q.key) || q.accept.some((a) => norm(a) === norm(value)))) {
+        throw new Error(`${where}几种想法都会写对，判别不了。`);
       }
     } else if (norm(q.wrong) === norm(q.key) || q.accept.some((a) => norm(a) === norm(q.wrong))) {
       throw new Error(`${where}测不出错因 ${ids.join("、")}：还是原来那个想法，也会写成 ${q.key}，和正确答案一样。换个参数。`);
@@ -351,7 +364,40 @@ export class Paper {
 
   parent(title, lead) {
     this.#sink = this.#parent;
-    return this.#push(`<h1 class="title">${title}</h1><div class="route">${lead}</div><div class="rule2"></div>`);
+    this.#push(`<h1 class="title">${title}</h1><div class="route">${lead}</div><div class="rule2"></div>`);
+    if (this.#causes.size) this.#parent.push(() => this.#brief());
+    return this;
+  }
+
+  /** 答案页顶上给家长的框：要当面讲的先说；然后最多 4 道值得盯的题，各配一句追问。其余对着答案改。 */
+  #brief() {
+    const talks = [...this.#causes.values()].filter((c) => c.talk);
+    const rank = { 判别: 0, 原题: 1, 复查: 2, 前置: 3, 变式: 4, 换外壳: 5 };
+    // 每个错因先挑一道最值得盯的（判别 > 原题 > 复查 > 前置 > 变式），再按同样的顺序补满 4 道；同一错因同一用途只挑一道
+    const pool = this.#questions().filter((q) => (q.role in rank && q.wrong != null) || q.role === "前置")
+      .sort((a, b) => rank[a.role] - rank[b.role]);
+    const picks = [];
+    const tag = (q) => `${[q.cause].flat()[0]}|${q.role}`;
+    for (const id of this.#causes.keys()) {
+      const q = pool.find((x) => [x.cause].flat()[0] === id);
+      if (q) picks.push(q);
+    }
+    for (const q of pool) {
+      if (picks.length >= 4) break;
+      if (!picks.some((x) => tag(x) === tag(q))) picks.push(q);
+    }
+    picks.splice(4);
+    picks.sort((a, b) => this.#questions().indexOf(a) - this.#questions().indexOf(b));
+    const askOf = (q) => q.ask ?? this.#causes.get([q.cause].flat()[0])?.ask ?? RECIPES.ask[this.#causes.get([q.cause].flat()[0])?.kind] ?? "";
+    const wrongs = (q) => typeof q.wrong === "object"
+      ? Object.values(q.wrong).filter((v) => norm(v) !== norm(q.key)).map(escapeHtml).join(" 或 ")
+      : escapeHtml(q.wrong ?? "");
+    const rows = picks.map((q) => q.role === "前置"
+      ? `<li>第 ${this.#id(q)} 题（前一级的知识）：答案 ${q.ans}。错了不用讲，拍下来就行。</li>`
+      : `<li>第 ${this.#id(q)} 题：答案 ${q.ans}。要是写了 <b>${wrongs(q)}</b> → ${escapeHtml(askOf(q))}</li>`);
+    return `<div class="brief"><div class="bh">家长只看这一框</div>` +
+      talks.map((c) => `<p><b>先当面 5 分钟：</b>${c.talk}</p>`).join("") +
+      `<ul>${rows.join("")}</ul><p class="small">其他题对着下面的答案改。做完整张拍照发回来，写错的地方别擦。</p></div>`;
   }
 
   heading(text) { return this.#push(`<div class="ph">${text}</div>`); }
@@ -375,10 +421,12 @@ export class Paper {
     this.#parent.push(() => {
       const row = (q) => {
         const no = this.#id(q);
+        if (q.role === "前置") return [`<tr><td>${no}</td><td>${q.ans}</td><td>—</td><td>前置：错了说明病根在上一级</td></tr>`];
         if (q.wrong == null) return [`<tr><td>${no}</td><td>${q.ans}</td><td>—</td><td>${q.role}</td></tr>`];
         if (typeof q.wrong === "object") {
           return Object.entries(q.wrong).map(([name, value], i) =>
-            `<tr>${i ? "<td></td><td></td>" : `<td>${no}</td><td>${q.ans}</td>`}<td>${escapeHtml(value)}</td><td>判别：是「${escapeHtml(name)}」</td></tr>`);
+            `<tr>${i ? "<td></td><td></td>" : `<td>${no}</td><td>${q.ans}</td>`}<td>${escapeHtml(value)}</td>` +
+            `<td>判别：是「${escapeHtml(this.#causes.get(name)?.claim ?? name)}」</td></tr>`);
         }
         const why = q.role === "对照" ? "对照：刚修好的那条用过了头" : `${q.role}：还是这个错因`;
         return [`<tr><td>${no}</td><td>${q.ans}</td><td>${escapeHtml(q.wrong)}</td><td>${why}</td></tr>`];
@@ -432,6 +480,7 @@ export class Paper {
     if (this.#causes.size) {
       writeFileSync(`${base}.paper.json`, JSON.stringify({ papers: [this.#record(`${basename(base)}-学生卷.pdf`)] }, null, 2) + "\n");
       outputs.paper = `${base}.paper.json`;
+      if (this.#meta.child) outputs.登记 = register(this.#meta.child, outputs.paper);
     }
     console.table({
       ...(this.#scored && { 总分: sum(this.#questions().map((q) => q.pts)) }),
@@ -551,17 +600,29 @@ export class Paper {
   /** 配方：每个错因各类题的数量对照 recipes.json，不够或太多就提醒（宁少勿滥，不挡构建）。 */
   #checkRecipes() {
     for (const [id, cause] of this.#causes) {
-      const recipe = cause.mode === "复查"
-        ? { 复查: RECIPES.review.已掌握 }
-        : { ...(cause.pending ? RECIPES.pending : {}), ...RECIPES.kinds[cause.kind] };
+      const recipe = cause.mode === "复查" ? { 复查: RECIPES.review.已掌握 }
+        : ["换路", "当面讲"].includes(cause.mode) ? { ...RECIPES["换路"], 前置: [0, 2] }
+        : cause.pending || cause.mode === "判别" ? { 判别: RECIPES.pending.判别 }
+        : RECIPES.kinds[cause.kind];
       const counts = {};
-      for (const q of this.#questions()) if ([q.cause].flat().includes(id)) counts[q.role] = (counts[q.role] ?? 0) + 1;
+      for (const q of this.#questions()) {
+        const named = typeof q.wrong === "object" && q.wrong != null && id in q.wrong;   // 判别题算在每个被它分辨的候选名下
+        if ([q.cause].flat().includes(id) || named) counts[q.role] = (counts[q.role] ?? 0) + 1;
+      }
       for (const [role, [low, high]] of Object.entries(recipe)) {
         const n = counts[role] ?? 0;
         if (n < low) this.#warnings.push(`错因 ${id}（${cause.kind}·${cause.mode}）：${role}题 ${n} 道，配方至少 ${low} 道。`);
         if (n > high) this.#warnings.push(`错因 ${id}：${role}题 ${n} 道，配方最多 ${high} 道。`);
       }
       if (!Object.keys(counts).length) this.#warnings.push(`错因 ${id} 声明了，卷子里却一道题都没有。`);
+    }
+    // 扎堆：同一错因同一用途连着 4 道，第三道起就是照着模仿；复查题挨在一起，等于提醒他「这几道是一类」
+    const qs = this.#questions();
+    for (let i = 0, run = 1; i < qs.length; i++) {
+      const same = i > 0 && [qs[i].cause].flat()[0] === [qs[i - 1].cause].flat()[0] && qs[i].role === qs[i - 1].role;
+      run = same ? run + 1 : 1;
+      if (run === 4) this.#warnings.push(`第 ${this.#id(qs[i - 3])}–${this.#id(qs[i])} 题：同一错因的${qs[i].role}题连着 4 道，打散。`);
+      if (same && qs[i].role === "复查") this.#warnings.push(`第 ${this.#id(qs[i - 1])}、${this.#id(qs[i])} 题：同一错因的复查题挨着，打散到别的题中间。`);
     }
   }
 
@@ -624,6 +685,15 @@ function paginate(blocks, kind) {
     if (block === BREAK) pages.push([]); else pages.at(-1).push(block);
   }
   return pages.filter((page) => page.length).map((blocks) => ({ kind, blocks }));
+}
+
+/** meta.child 给了，构建完直接登记进错题本（learner.py add），省掉一步。登记不上只提醒，不挡出卷。 */
+function register(child, paperJson) {
+  const learner = fileURLToPath(new URL("./learner.py", import.meta.url));
+  const run = spawnSync(process.env.PYTHON ?? "python3", [learner, "add", child, paperJson], { encoding: "utf-8" });
+  if (run.status === 0) return `已登记进 ${child} 的错题本`;
+  const why = (run.stdout + run.stderr).trim().split("\n").at(-1);
+  return `没登记上（${why}）：手动跑 learner.py add ${child} ${paperJson}`;
 }
 
 // ═════════════════════════ 五、打印 ═════════════════════════
@@ -705,5 +775,8 @@ table.grid th { font-weight: 700; }
 table.cov { border-collapse: collapse; width: 100%; margin: 2mm 0 3mm; font-size: 9.8pt; }
 table.cov td, table.cov th { border: 0.7px solid #888; padding: 1.1mm 2.2mm; line-height: 1.5; text-align: left; }
 table.cov th { font-family: ${SANS}; background: #f2efe8; }
+.brief { border: 1.6px solid ${INK}; border-radius: 2mm; padding: 2.5mm 4mm; margin: 0 0 4mm; }
+.brief .bh { font-family: ${SANS}; font-weight: 700; font-size: 11.5pt; margin-bottom: 1mm; }
+.brief ul { margin: 1mm 0 1mm 5mm; line-height: 1.75; }
 table.cov tr.grp td { font-family: ${SANS}; font-weight: 700; background: #faf8f3; }
 `;

@@ -71,23 +71,82 @@ def school(on: str, cause: str, ok: bool, no: str = "x", **extra) -> dict:
 print("错题本")
 
 
-@case("完整循环：识别 → 出卷登记 → 回收 → 学校作业复查")
+@case("完整循环（round）：识别 → 出卷登记 → 回收 → 学校作业复查")
 def _():
     r = fresh("循环")
-    learner.merge(r, demo("01-作业识别.json"), "循环")
+    step = lambda name, on: learner.round_trip(r, demo(name), "循环", date.fromisoformat(on))  # noqa: E731
+    first = step("01-作业识别.json", "2026-11-12")
     assert states(r, "2026-11-12") == {"c1": "新错", "c2": "新错"}
-    plan = learner.plan_next(r, date(2026, 11, 12))
-    assert [c["id"] for c in plan["causes"]] == ["c1", "c2"] and "搭桥" in plan["causes"][0]["roles"]
-    learner.merge(r, demo("p1.paper.json"), "循环")
-    _, report = learner.collect(r, demo("03-回收.json"), "循环")
-    assert "预测命中率 11/12" in report, report
-    assert "新错法 1 道：10" in report, report
+    assert [c["id"] for c in first["plan"]["causes"]] == ["c1", "c2"] and "搭桥" in first["plan"]["causes"][0]["roles"]
+    assert "错 2 题" in first["brief"] and "下一张" in first["brief"], first["brief"]
+    issued = step("p1.paper.json", "2026-11-13")
+    assert issued["plan"]["causes"] == [] and "登记好了" in issued["brief"], "卷子没收回之前，不再给同一个错因出卷"
+    back = step("03-回收.json", "2026-11-14")
+    assert "预测命中率 11/12" in back["reports"][0], back["reports"]
+    assert "新错法 1 道：10" in back["reports"][0], back["reports"]
     assert states(r, "2026-11-14") == {"c1": "练习中", "c2": "新错"}
-    learner.merge(r, demo("04-作业复查.json"), "循环")
+    assert "进步" in back["brief"] and "对 9/12" in back["brief"], back["brief"]
+    step("04-作业复查.json", "2026-11-18")
     assert states(r, "2026-11-18") == {"c1": "已掌握", "c2": "练习中"}
     due = learner.statuses(r, date(2026, 11, 26))
     assert due["c1"]["due"] == date(2026, 11, 25) and due["c2"]["due"] == date(2026, 11, 21)
+    assert learner.progress(r)["hit"] == (11, 12)
     learner.save("循环", r)
+
+
+def failures():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("failures", REPO / "examples/loop-demo/两种失败.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@case("做了还是不会：两张不过 → 换路（带前置探测），三张不过 → 当面讲")
+def _():
+    out = failures().stuck(say=lambda _: None)
+    assert out[4]["plan"]["causes"][0]["mode"] == "换路" and "换个练法" in out[4]["brief"], out[4]["brief"]
+    if learner.taxonomy() is not None:
+        probes = out[4]["plan"]["causes"][0].get("probes", [])
+        assert probes and probes[0]["node"] in ("cnm_p226", "cnm_p079"), probes
+    assert out[6]["plan"]["causes"][0]["mode"] == "当面讲" and "当面" in out[6]["brief"], out[6]["brief"]
+    assert "新错 → 练习中" in out[8]["brief"], out[8]["brief"]
+
+
+@case("今天会明天忘：卷子全对只算练习中；隔开再对才掌握；到期排复查；再错 → 复发")
+def _():
+    out = failures().forget(say=lambda _: None)
+    assert "新错 → 练习中" in out[2]["brief"] and "练习中 → 已掌握" in out[3]["brief"]
+    assert out[4]["plan"]["causes"][0]["mode"] == "复查" and out[4]["plan"]["wait_school"], out[4]["plan"]
+    assert "学会后又忘了" in out[5]["brief"] and out[5]["plan"]["causes"][0]["mode"] == "练"
+    r = learner.load("遗忘")
+    assert learner.statuses(r)["c1"]["relapses"] == 1
+
+
+@case("两种说法分不清：先判别不急着练；判别题收回自动判出输赢")
+def _():
+    out = failures().rivals(say=lambda _: None)
+    first = out[0]["plan"]["causes"]
+    assert [e["mode"] for e in first] == ["判别", "判别"] and not first[1]["roles"], first
+    assert "查清了" in out[2]["brief"], out[2]["brief"]
+    r = learner.load("判别")
+    causes = {c["id"]: c for c in r["causes"]}
+    assert causes["cA"]["pending"] is False and causes["cB"].get("ruled_out")
+
+
+@case("宽容输入：中文键名、字符串对错和坐标、数字题号、列表式回收")
+def _():
+    r = fresh("宽容")
+    batch = {"causes": [{"id": "c1", "kind": "概念", "claim": "x", "nodes": "cnm_p227"}],
+             "sightings": [{"date": "2026-11-01", "items": [{"题号": 2, "孩子写的": 5, "对错": "错", "错因": "c1",
+                                                              "box": "0.1, 0.2, 0.5, 0.6"}]}]}
+    done = learner.merge(r, batch, "宽容")
+    it = r["sightings"][0]["items"][0]
+    assert it["no"] == "2" and it["correct"] is False and it["box"] == [0.1, 0.2, 0.5, 0.6] and it["answer"] == "5"
+    assert r["causes"][0]["nodes"] == ["cnm_p227"] and done[0].startswith("自动纠正")
+    responses = {"collect": {"paper": "p", "items": [{"no": 1, "final": 3}]}}
+    learner.tidy(responses)
+    assert responses["collect"]["items"] == {"1": {"no": "1", "final": "3"}}
 
 
 @case("同一批写两次：不重复")
@@ -196,6 +255,17 @@ def _():
     with Image.open(crop) as c:
         assert abs(c.size[0] - 524) <= 2 and abs(c.size[1] - 119) <= 2, c.size   # 500×100 加四周各 1.2%
     assert r["sightings"][0]["photo"].startswith("照片/")
+    # 原题重做：作答区涂白，出一张空白切图
+    ImageDraw.Draw(im).rectangle((450, 420, 550, 480), fill="blue")
+    im.save(photo)
+    again = {"sightings": [{"date": "2026-11-02", "source": "作业", "photo": str(photo),
+                            "items": [{"no": "3", "correct": False, "cause": "c1", "box": [0.1, 0.5, 0.6, 0.625],
+                                       "answer_box": [0.44, 0.51, 0.56, 0.61]}]}]}
+    learner.merge(r, again, "切图")
+    blank = learner.folder("切图") / r["sightings"][1]["items"][0]["blank_crop"]
+    with Image.open(blank) as b:
+        x0 = 524 * (0.44 - 0.1) / 0.5     # 涂白区在切图里的位置大致在这里
+        assert b.convert("RGB").getpixel((int(x0) + 20, 50)) == (255, 255, 255), "作答区没涂白"
 
 
 @case("第一版档案自动迁移")
@@ -228,6 +298,8 @@ def _():
     sub = project(r, Graph(CN))
     assert "错因" in render(r, sub, infer(sub))
     assert build_dashboard("循环", verbose=False).exists()
+    page = learner.book_html(r, "循环").read_text(encoding="utf-8")
+    assert "预测命中 11/12" in page and "按知识点看" in page
 
 
 # ═════════════════════════ 出卷 ═════════════════════════
@@ -260,6 +332,14 @@ expect("判别分不开", () => make().section("s", { nodes: ["cnm_p227"] })
 expect("泄题", () => make().section("s", { nodes: ["cnm_p227"] })
   .q({ cause: "c1", role: "变式", key: "1/5<1/4<3/4", wrong: "1/5<3/4<1/4" }, "排一排：1/5 &lt; 1/4 &lt; 3/4")
   .parent("答案", "").answers().judge().coverage().build("%s"), "印在了学生卷上");
+expect("判别两种写法一样", () => make().section("s", { nodes: ["cnm_p227"] })
+  .q({ cause: "c1", role: "判别", key: "1", wrong: { 甲: "1", 乙: "1 " } }, "x"), "分不开");
+expect("判别只有一种想法", () => make().section("s", { nodes: ["cnm_p227"] })
+  .q({ cause: "c1", role: "判别", key: "1", wrong: { 甲: "1" } }, "x"), "至少要两种");
+expect("判别几种都写对", () => make().section("s", { nodes: ["cnm_p227"] })
+  .q({ cause: "c1", role: "判别", key: "1", accept: ["一"], wrong: { 甲: "1", 乙: "一" } }, "x"), "判别不了");
+expect("当面讲要写 talk", () => new Paper({ id: "t", eyebrow: "", title: "t", route: "", running: "t" })
+  .causes([{ id: "c1", kind: "概念", claim: "x", mode: "当面讲" }]), "talk");
 expect("超纲", () => new Paper({ grade: "二下", eyebrow: "", title: "t", route: "", running: "t" })
   .graph([{ id: "cnm_p227", name: "简单的分数大小比较", role: "本卷节点" }])
   .section("s", { nodes: ["cnm_p227"] }).q({ ans: "x" }, "x").parent("答案", "").answers().coverage().build("%s"), "超纲");
