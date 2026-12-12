@@ -1,0 +1,752 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<!--
+  错题本工作台。单文件，离线。数据由 scripts/workboard.py 内联在下面的 D 里。
+  一页回答一个问题：孩子在进步吗、这周我该做什么。
+  设计取舍（与 dashboard-design 的偏离写在这里）：
+  - 错因旅程是这页的主图，是自造的形式：每个错因一条泳道，色带是状态（越暖越需要管），
+    带上方是作答：学校作业一个圆点（实心错、空心对），举一反三卷一串小方块（一题一格）。
+  - 状态色只有三族：暖色＝还有问题（新错、复发），蓝＝在练，绿＝已经会了；推翻是灰。
+  - 「这周」卡片里允许一句追问原话：那是家长要照着说的话，不是解释。
+-->
+<style>
+:root {
+  color-scheme: light dark;
+  --page: #f6f5f1; --card: #ffffff; --soft: #f0efea; --ink: #17171a; --ink-2: #47474d; --muted: #66666d;
+  --line: rgb(0 0 0 / .075); --line-strong: rgb(0 0 0 / .14);
+  --accent: #3e63dd; --on-accent: #fff; --good: #0f7f57; --warn: #c98a00; --warm: #d0663a; --down: #d23f45;
+  --tip: #1f2530; --live: #12a150;
+  --shadow: 0 1px 2px rgb(0 0 0 / .04), 0 1px 1px rgb(0 0 0 / .02);
+  --pop: 0 24px 48px -16px rgb(0 0 0 / .22), 0 0 0 1px rgb(0 0 0 / .06);
+  --serif: "Noto Serif CJK SC", "Noto Serif SC", "Songti SC", "STSong", serif;
+  --sans: "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", "Microsoft YaHei", "WenQuanYi Zen Hei", system-ui, sans-serif;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0c0c0e; --card: #151518; --soft: #1d1d21; --ink: #f3f3f5; --ink-2: #c6c6cc; --muted: #8f8f98;
+  --line: rgb(255 255 255 / .08); --line-strong: rgb(255 255 255 / .16);
+  --accent: #7b96ff; --good: #34c48b; --warn: #f2b01e; --warm: #ff8a5c; --down: #ff6b70; --tip: #2a3548;
+  --shadow: none; --pop: 0 24px 48px -16px rgb(0 0 0 / .6), 0 0 0 1px rgb(255 255 255 / .08);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #0c0c0e; --card: #151518; --soft: #1d1d21; --ink: #f3f3f5; --ink-2: #c6c6cc; --muted: #8f8f98;
+    --line: rgb(255 255 255 / .08); --line-strong: rgb(255 255 255 / .16);
+    --accent: #7b96ff; --good: #34c48b; --warn: #f2b01e; --warm: #ff8a5c; --down: #ff6b70; --tip: #2a3548;
+    --shadow: none; --pop: 0 24px 48px -16px rgb(0 0 0 / .6), 0 0 0 1px rgb(255 255 255 / .08);
+  }
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { background: var(--page); }
+body { font: 14px/1.5 var(--sans); color: var(--ink); background: var(--page); font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased; min-height: 100vh; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.wrap { max-width: 1640px; margin: 0 auto; padding: 22px 28px 64px; }
+
+/* ── 头部 ── */
+header { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+.mark { width: 40px; height: 40px; border-radius: 12px; background: var(--ink); color: var(--page); display: grid;
+  place-items: center; font: 600 20px/1 var(--serif); letter-spacing: -.02em; flex: none; }
+.who h1 { font: 600 22px/1.2 var(--serif); letter-spacing: -.01em; }
+.who .sub { color: var(--muted); font-size: 13px; display: flex; gap: 8px; align-items: center; margin-top: 2px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--live); display: inline-block;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--live) 18%, transparent); }
+.spacer { flex: 1; }
+.seg { display: inline-flex; background: var(--soft); border-radius: 11px; padding: 3px; gap: 2px; border: 1px solid var(--line); }
+.seg button { padding: 5px 13px; border-radius: 8px; color: var(--ink-2); font-size: 13.5px; white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); font-weight: 500; box-shadow: var(--shadow), 0 0 0 1px var(--line); }
+.seg.icons button { padding: 5px 8px; display: grid; place-items: center; }
+.seg svg { width: 16px; height: 16px; }
+
+/* ── 卡片 ── */
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+.card > .hd { display: flex; align-items: center; gap: 10px; padding: 16px 20px 10px; min-height: 52px; }
+.card > .hd h2 { font-size: 15px; font-weight: 600; }
+.card > .hd .meta { color: var(--muted); font-size: 13px; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; align-items: center; }
+.legend i { display: inline-block; width: 14px; height: 7px; border-radius: 4px; margin-right: 5px; vertical-align: 1px; }
+.grid { display: grid; gap: 16px; }
+.main { grid-template-columns: minmax(0, 1fr) 380px; }
+.pair { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); margin-top: 16px; }
+
+/* ── 五个数 ── */
+.kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: 16px; }
+.kpi { padding: 16px 20px 16px; border-right: 1px solid var(--line); min-width: 0; position: relative; }
+.kpi:last-child { border-right: 0; }
+.kpi .lb { color: var(--ink-2); font-size: 13.5px; display: flex; align-items: center; gap: 8px; }
+.kpi .lb .ic { width: 22px; height: 22px; border-radius: 7px; background: var(--soft); display: grid; place-items: center; color: var(--muted); }
+.kpi .lb .ic svg { width: 14px; height: 14px; }
+.kpi .v { font-size: 32px; font-weight: 600; letter-spacing: -.03em; line-height: 1.15; margin-top: 8px; display: flex; align-items: baseline; gap: 6px; }
+.kpi .v small { font-size: 14px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.kpi .ft { margin-top: 8px; font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 8px; min-height: 20px; }
+.delta { font-weight: 500; font-size: 12.5px; }
+.delta.up { color: var(--good); } .delta.flat { color: var(--muted); } .delta.bad { color: var(--warm); }
+.split { display: flex; gap: 3px; height: 8px; margin-top: 12px; }
+.split span { border-radius: 4px; min-width: 6px; }
+.spark { display: block; margin-top: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 7px; font-size: 12px;
+  font-weight: 500; background: var(--soft); color: var(--ink-2); white-space: nowrap; }
+.chip.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: color-mix(in srgb, var(--warn) 55%, var(--ink)); }
+.chip.warm { background: color-mix(in srgb, var(--warm) 16%, transparent); color: color-mix(in srgb, var(--warm) 60%, var(--ink)); }
+.chip.accent { background: color-mix(in srgb, var(--accent) 12%, transparent); color: color-mix(in srgb, var(--accent) 70%, var(--ink)); }
+.chip.good { background: color-mix(in srgb, var(--good) 13%, transparent); color: color-mix(in srgb, var(--good) 70%, var(--ink)); }
+.chip.ghost { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--muted); }
+
+/* ── 错因旅程 ── */
+.journey { padding: 0 8px 12px; }
+.axis, .lane { display: grid; grid-template-columns: 248px minmax(0, 1fr); align-items: stretch; }
+.axis { height: 30px; pointer-events: none; }
+.axis svg, .lane svg { width: 100%; display: block; overflow: visible; }
+.axis svg { height: 30px; } .lane svg { height: 54px; }
+.lane { height: 54px; grid-template-rows: 54px; border-radius: 12px; cursor: pointer; }
+.lane:hover, .lane:focus-visible { background: color-mix(in srgb, var(--soft) 75%, transparent); outline: none; }
+.lane.sel { background: color-mix(in srgb, var(--accent) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent); }
+.lane .name { padding: 7px 10px 0 12px; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
+.lane .name b { font-weight: 500; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lane .name .tags { display: flex; gap: 5px; align-items: center; }
+.lane .name .tags .chip { height: 19px; font-size: 11.5px; padding: 0 6px; border-radius: 6px; }
+.lane.ruled .name b { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line-strong); }
+.more { margin: 6px 12px 0; color: var(--muted); font-size: 12.5px; display: inline-flex; gap: 6px; align-items: center; padding: 4px 8px; border-radius: 8px; }
+.more:hover { background: var(--soft); color: var(--ink-2); }
+.tick text, .lane text { font: 11px var(--sans); fill: var(--muted); }
+.today-t { font: 500 11px var(--sans); fill: var(--accent) !important; }
+
+/* ── 这周 ── */
+.acts { padding: 0 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.act { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 11px 10px; border-radius: 12px; }
+.act:hover { background: color-mix(in srgb, var(--soft) 70%, transparent); }
+.act .ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--soft); color: var(--ink-2); }
+.act .ic svg { width: 17px; height: 17px; }
+.act.warn .ic { background: color-mix(in srgb, var(--warm) 15%, transparent); color: var(--warm); }
+.act.accent .ic { background: color-mix(in srgb, var(--accent) 11%, transparent); color: var(--accent); }
+.act .t { font-weight: 500; }
+.act .m { color: var(--muted); font-size: 12.5px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.act .say { margin-top: 8px; padding: 8px 11px; border-radius: 10px; background: var(--soft); font: 14px/1.55 var(--serif); color: var(--ink); border-left: 3px solid var(--warm); }
+.act .go { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line-strong); white-space: nowrap; align-self: center; }
+.act .go:hover { background: var(--soft); color: var(--ink); }
+.acts .sep { height: 1px; background: var(--line); margin: 6px 10px; }
+.empty { color: var(--muted); padding: 22px 20px 26px; font-size: 13.5px; }
+
+/* ── 最近收回 ── */
+.sheet { padding: 2px 20px 18px; }
+.srow { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 12px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); }
+.srow:first-child { border-top: 0; }
+.srow .lbl { font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.pill { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-size: 12.5px; color: var(--ink-2);
+  background: color-mix(in srgb, var(--accent) 9%, transparent); position: relative; }
+.pill.hit { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--ink); }
+.pill.old { background: color-mix(in srgb, var(--warn) 32%, transparent); color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.pill.new { background: transparent; box-shadow: inset 0 0 0 1.5px var(--warm); color: var(--warm); font-weight: 600; }
+.pill.new::after { content: "?"; position: absolute; top: -5px; right: -4px; width: 14px; height: 14px; border-radius: 50%; background: var(--warm); color: #fff; font-size: 10px; line-height: 14px; text-align: center; }
+.pill.none { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--muted); }
+.pill i { position: absolute; bottom: 3px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .55; }
+
+/* ── 知识点 ── */
+.nodes { padding: 0 12px 14px; }
+.nrow { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; height: 40px; padding: 0 10px; border-radius: 10px; }
+.nrow:hover { background: color-mix(in srgb, var(--soft) 70%, transparent); }
+.nrow .sw { width: 10px; height: 10px; border-radius: 3px; }
+.nrow .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nrow .gr { color: var(--muted); font-size: 12px; }
+
+/* ── 错题墙 ── */
+.wall { display: flex; flex-direction: column; gap: 16px; }
+.wsec .hd { display: flex; gap: 10px; align-items: center; padding: 16px 20px 6px; }
+.wsec .hd h2 { font: 600 16px/1.3 var(--serif); }
+.wcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; padding: 8px 20px 20px; }
+.wcard { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); display: flex; flex-direction: column; }
+.wcard .img { background: #fff; aspect-ratio: 16 / 7; display: grid; place-items: center; border-bottom: 1px solid var(--line); position: relative; }
+.wcard .img img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.wcard .img .stem { font: 22px/1.4 var(--serif); color: #17171a; padding: 14px; text-align: center; }
+.wcard .img .flip { position: absolute; right: 8px; top: 8px; }
+.wcard .body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.wcard .src { font-size: 12.5px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+.wcard .wrote { font-size: 13px; }
+.wcard .wrote b { color: var(--warm); font-weight: 600; }
+.trail { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.trail span { width: 18px; height: 18px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; }
+.trail .y { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); }
+.trail .n { background: color-mix(in srgb, var(--warn) 26%, transparent); color: color-mix(in srgb, var(--warn) 50%, var(--ink)); }
+.trail .h { box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--muted); }
+.trail em { font-style: normal; color: var(--muted); font-size: 12px; margin-right: 4px; }
+
+/* ── 病根地图 ── */
+.map { padding: 8px 12px 18px; overflow-x: auto; }
+.map svg { display: block; margin: 0 auto; }
+.map .node rect { rx: 10; }
+.map text { font: 12.5px var(--sans); fill: var(--ink); }
+.map .colh { font: 500 12px var(--sans); fill: var(--muted); }
+
+/* ── 抽屉 ── */
+.scrim { position: fixed; inset: 0; background: rgb(0 0 0 / .18); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 20; }
+.scrim.on { opacity: 1; pointer-events: auto; }
+.drawer { position: fixed; top: 10px; right: 10px; bottom: 10px; width: min(460px, calc(100vw - 20px)); background: var(--card);
+  border-radius: 20px; box-shadow: var(--pop); transform: translateX(calc(100% + 20px)); transition: transform .26s cubic-bezier(.2,.8,.2,1);
+  z-index: 21; display: flex; flex-direction: column; overflow: hidden; }
+.drawer.on { transform: none; }
+.drawer .top { padding: 18px 20px 14px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: flex-start; }
+.drawer .top h3 { font: 600 18px/1.45 var(--serif); flex: 1; }
+.drawer .x { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: var(--muted); flex: none; }
+.drawer .x:hover { background: var(--soft); color: var(--ink); }
+.drawer .in { overflow-y: auto; padding: 6px 20px 28px; }
+.drawer section { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.drawer section:last-child { border-bottom: 0; }
+.drawer h4 { font-size: 12px; color: var(--muted); font-weight: 500; margin-bottom: 8px; letter-spacing: .02em; }
+.drawer .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.drawer .q { font: 15px/1.6 var(--serif); }
+.drawer ul { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.drawer li { display: grid; grid-template-columns: 50px 22px minmax(0, 1fr); gap: 8px; font-size: 13px; align-items: baseline; }
+.drawer li .d { color: var(--muted); }
+.drawer li .r { color: var(--muted); }
+.drawer .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.drawer .shots img { width: 100%; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.drawer .notes p { font-size: 13px; color: var(--ink-2); padding-left: 12px; border-left: 2px solid var(--line-strong); margin-bottom: 8px; }
+
+/* ── 提示 ── */
+#tip { position: fixed; z-index: 40; pointer-events: none; background: var(--tip); color: #fff; font-size: 12px; line-height: 1.45;
+  padding: 8px 10px; border-radius: 9px; max-width: 280px; opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .12s; }
+#tip.on { opacity: 1; transform: none; }
+#tip b { display: block; font-size: 14px; font-weight: 600; margin-bottom: 1px; }
+#tip span { color: rgb(255 255 255 / .7); }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); background: var(--tip); color: #fff; padding: 9px 14px;
+  border-radius: 10px; font-size: 13px; opacity: 0; transition: .2s; z-index: 41; }
+#toast.on { opacity: 1; transform: translate(-50%, 0); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.view[hidden] { display: none; }
+@media (max-width: 1180px) { .main, .pair { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) {
+  .wrap { padding: 14px 12px 48px; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi { border-bottom: 1px solid var(--line); }
+  .kpi:nth-child(2n) { border-right: 0; }
+  .kpi:last-child { grid-column: span 2; border-bottom: 0; }
+  .axis, .lane { grid-template-columns: 128px minmax(0, 1fr); }
+  .lane .name .tags .chip:not(:first-child) { display: none; }
+  .srow { grid-template-columns: 96px minmax(0, 1fr); }
+  .pill { width: 30px; height: 30px; }
+  header .tabs { order: 3; width: 100%; }
+  header .tabs button { flex: 1; }
+  .card > .hd { flex-wrap: wrap; row-gap: 6px; }
+  .card > .hd h2, .card > .hd .meta { white-space: nowrap; }
+  .card > .hd .legend { flex-basis: 100%; order: 9; gap: 10px; }
+}
+@media print {
+  header .seg, .acts .go, .drawer, .scrim { display: none !important; }
+  body, html { background: #fff; }
+  .card { box-shadow: none; break-inside: avoid; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="mark" aria-hidden="true">错</div>
+    <div class="who"><h1 id="title"></h1><div class="sub" id="sub"></div></div>
+    <div class="spacer"></div>
+    <div class="seg tabs" role="tablist" id="tabs">
+      <button data-view="overview" aria-pressed="true">总览</button>
+      <button data-view="wall" aria-pressed="false">错题墙</button>
+      <button data-view="map" aria-pressed="false">病根地图</button>
+    </div>
+    <div class="seg icons" id="theme" aria-label="外观">
+      <button data-theme="auto" title="跟随系统"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="2" y="3" width="12" height="8.5" rx="1.5"/><path d="M5.5 13.5h5"/></svg></button>
+      <button data-theme="light" title="浅色"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg></button>
+      <button data-theme="dark" title="深色"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M13.2 9.6A5.5 5.5 0 0 1 6.4 2.8a5.5 5.5 0 1 0 6.8 6.8Z"/></svg></button>
+    </div>
+  </header>
+
+  <main>
+    <section class="view" id="v-overview">
+      <div class="card kpis" id="kpis"></div>
+      <div class="grid main">
+        <div class="card">
+          <div class="hd"><h2>错因旅程</h2><span class="meta" id="j-meta"></span><div class="spacer"></div><div class="legend" id="j-legend"></div></div>
+          <div class="journey" id="journey"></div>
+        </div>
+        <div class="card">
+          <div class="hd"><h2>这周</h2><span class="meta" id="a-meta"></span></div>
+          <div class="acts" id="acts"></div>
+        </div>
+      </div>
+      <div class="grid pair">
+        <div class="card">
+          <div class="hd"><h2>最近收回</h2><span class="meta" id="s-meta"></span><div class="spacer"></div><div class="legend" id="s-legend"></div></div>
+          <div class="sheet" id="sheet"></div>
+        </div>
+        <div class="card">
+          <div class="hd"><h2>知识点</h2><span class="meta" id="n-meta"></span><div class="spacer"></div><button class="chip ghost" id="to-map">病根地图 →</button></div>
+          <div class="nodes" id="nodes"></div>
+        </div>
+      </div>
+    </section>
+    <section class="view" id="v-wall" hidden><div class="wall" id="wall"></div></section>
+    <section class="view" id="v-map" hidden>
+      <div class="card">
+        <div class="hd"><h2>病根地图</h2><span class="meta">先修 → 出错处 · 虚线框没见过</span><div class="spacer"></div><div class="legend" id="m-legend"></div></div>
+        <div class="map" id="map"></div>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true"></aside>
+<div id="tip" role="tooltip"></div>
+<div id="toast" role="status"></div>
+
+<script>
+const D = /*__DATA__*/null;
+
+// ───────── 小工具 ─────────
+const $ = (s, r = document) => r.querySelector(s);
+const h = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v; else if (k === "html") e.innerHTML = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(k));
+  return e;
+};
+const NS = "http://www.w3.org/2000/svg";
+const s = (tag, attrs = {}, ...kids) => {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, v);
+  for (const k of kids.flat()) if (k != null) e.append(k.nodeType ? k : document.createTextNode(k));
+  return e;
+};
+const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const day = (iso) => new Date(iso + "T00:00:00");
+const md = (iso) => iso ? iso.slice(5) : "—";
+const DAY = 864e5;
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+// 状态 → 颜色（越暖越要管）。色带用 token + 透明度，跟着主题走
+const STATE = {
+  "复发": { c: "--warm", a: 78, tone: "warm" }, "新错": { c: "--warn", a: 55, tone: "warn" },
+  "练习中": { c: "--accent", a: 38, tone: "accent" }, "已掌握": { c: "--good", a: 48, tone: "good" },
+  "归档": { c: "--good", a: 20, tone: "good" }, "推翻": { c: "--muted", a: 22, tone: "ghost" },
+};
+const fill = (state) => `color-mix(in srgb, var(${STATE[state]?.c ?? "--muted"}) ${STATE[state]?.a ?? 20}%, transparent)`;
+const MODE = { "当面讲": ["当面讲", "warm"], "换路": ["换路", "warm"], "判别": ["判别中", "accent"] };
+
+const ICON = {
+  open: '<path d="M3 4.5h10M3 8h7M3 11.5h4"/>',
+  good: '<path d="M3.5 8.5l3 3 6-7"/>',
+  hit: '<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2.2"/>',
+  sheets: '<rect x="3.5" y="2.5" width="9" height="11" rx="1.5"/><path d="M6 6h4M6 9h4"/>',
+  back: '<path d="M4 6.5h6.5a3 3 0 0 1 0 6H7"/><path d="M6 4L3.5 6.5 6 9"/>',
+  talk: '<path d="M3 4.5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7.5L4.5 13v-2.5A2 2 0 0 1 3 8.5Z"/>',
+  collect: '<rect x="2" y="4.5" width="12" height="8.5" rx="1.8"/><circle cx="8" cy="8.7" r="2.3"/><path d="M5.5 4.5l1-2h3l1 2"/>',
+  print: '<path d="M4.5 6V2.5h7V6"/><rect x="2.5" y="6" width="11" height="5" rx="1.4"/><path d="M4.5 9.5h7v4h-7z"/>',
+  review: '<path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M13 2.8v2.6h-2.6"/>',
+  later: '<rect x="2.5" y="3.5" width="11" height="10" rx="1.6"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/>',
+  close: '<path d="M4 4l8 8M12 4l-8 8"/>',
+};
+const icon = (name, w = 16) => `<svg viewBox="0 0 16 16" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${ICON[name]}</svg>`;
+
+// ───────── 提示 ─────────
+const tip = $("#tip");
+function showTip(target, html) {
+  tip.innerHTML = html; tip.classList.add("on");
+  const r = target.getBoundingClientRect(), t = tip.getBoundingClientRect();
+  let x = r.left + r.width / 2 - t.width / 2, y = r.top - t.height - 8;
+  if (y < 8) y = r.bottom + 8;
+  x = Math.max(8, Math.min(innerWidth - t.width - 8, x));
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+const hideTip = () => tip.classList.remove("on");
+document.addEventListener("pointerover", (e) => { const t = e.target.closest("[data-tip]"); if (t) showTip(t, t.dataset.tip); });
+document.addEventListener("pointerout", (e) => { if (e.target.closest("[data-tip]")) hideTip(); });
+document.addEventListener("focusin", (e) => { const t = e.target.closest("[data-tip]"); if (t) showTip(t, t.dataset.tip); });
+document.addEventListener("focusout", hideTip);
+addEventListener("scroll", hideTip, { passive: true });
+function toast(text) { const t = $("#toast"); t.textContent = text; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 1800); }
+
+// ───────── 头部、主题、标签页 ─────────
+$("#title").textContent = `${D.child.name} 的错题本`;
+$("#sub").innerHTML = `${D.child.grade ? `<span>${esc(D.child.grade)}</span><span>·</span>` : ""}<span class="dot"></span><span>截至 ${D.today}</span>`;
+const themeKey = "md-workboard-theme";
+function setTheme(t) {
+  if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = t;
+  for (const b of $("#theme").children) b.setAttribute("aria-pressed", b.dataset.theme === t);
+  try { localStorage.setItem(themeKey, t); } catch {}
+  requestAnimationFrame(drawAll);
+}
+$("#theme").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setTheme(b.dataset.theme); });
+function setView(v) {
+  for (const b of $("#tabs").children) b.setAttribute("aria-pressed", b.dataset.view === v);
+  for (const sec of document.querySelectorAll(".view")) sec.hidden = sec.id !== "v-" + v;
+  if (location.hash.slice(1) !== v) history.replaceState(null, "", "#" + v);
+  requestAnimationFrame(drawAll);
+}
+$("#tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setView(b.dataset.view); });
+$("#to-map").addEventListener("click", () => setView("map"));
+
+// ───────── 五个数 ─────────
+function sparkline(series, w = 120, hgt = 26) {
+  if (series.length < 2) return "";
+  const xs = (i) => 2 + i * (w - 4) / (series.length - 1);
+  const ys = (v) => hgt - 3 - v * (hgt - 6);
+  const pts = series.map((p, i) => [xs(i), ys(p.h / p.a)]);
+  const d = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join("");
+  const area = d + `L${pts.at(-1)[0]},${hgt}L${pts[0][0]},${hgt}Z`;
+  return `<svg class="spark" width="${w}" height="${hgt}" viewBox="0 0 ${w} ${hgt}">
+    <line x1="0" x2="${w}" y1="${ys(.8)}" y2="${ys(.8)}" stroke="var(--line-strong)" stroke-dasharray="2 3"/>
+    <path d="${area}" fill="color-mix(in srgb, var(--accent) 12%, transparent)"/>
+    <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round"/>
+    <circle cx="${pts.at(-1)[0]}" cy="${pts.at(-1)[1]}" r="2.6" fill="var(--accent)"/></svg>`;
+}
+function renderKpis() {
+  const k = D.kpi;
+  const tile = (icn, label, value, foot, tipText) =>
+    `<div class="kpi" ${tipText ? `data-tip="${esc(tipText)}" tabindex="0"` : ""}><div class="lb"><span class="ic">${icon(icn, 14)}</span>${label}</div>
+      <div class="v">${value}</div><div class="ft">${foot}</div></div>`;
+  const split = ["复发", "新错", "练习中"].filter((x) => k.split[x])
+    .map((x) => `<span style="flex:${k.split[x]};background:${fill(x)}" data-tip="<b>${k.split[x]}</b><span>${x}</span>"></span>`).join("");
+  const openFoot = `<div style="flex:1"><div class="split">${split || `<span style="flex:1;background:var(--line)"></span>`}</div></div>`;
+  const md2 = k.mastered_delta;
+  const mFoot = md2 > 0 ? `<span class="delta up">▲ ${md2}</span> 比上周` : md2 < 0
+    ? `<span class="delta bad" data-tip="<b>少了 ${-md2} 个</b><span>掌握过又复发，退回去练</span>">▼ ${-md2}</span> 比上周` : `<span class="delta flat">±0</span> 比上周`;
+  const [hh, ha] = k.hit;
+  const hitVal = ha ? (ha >= 5 ? `${Math.round(hh / ha * 100)}<small>%</small>` : `${hh}<small>/ ${ha}</small>`) : "—";
+  const hitFoot = ha ? `${hh} / ${ha} 题${sparkline(k.series, 96, 22) ? "" : ""}` : "还没收回卷子";
+  const tiles = [
+    tile("open", "在练", `${k.open}<small>个错因</small>`, openFoot,
+      `<b>${k.open} 个错因还在练</b><span>${Object.entries(k.split).filter(([, v]) => v).map(([a, b]) => `${a} ${b}`).join(" · ") || "—"}</span>`),
+    tile("good", "已掌握", `${k.mastered}<small>个</small>`, `${mFoot}${k.archived ? ` · 归档 ${k.archived}` : ""}`,
+      "<b>已掌握</b><span>练过之后，隔几天在学校作业或复查题里又做对</span>"),
+    tile("hit", "预测命中", hitVal, ha ? `<span>${hh}/${ha}</span>${sparkline(k.series, 92, 22)}` : hitFoot,
+      "<b>预测命中率</b><span>卷子上孩子写的，和我们预先算好的（对的答案或那个错因会写成的样子）对得上的比例。高说明归因准；虚线是 80%</span>"),
+    tile("sheets", "到掌握", k.ptm != null ? `${k.ptm}<small>张卷子</small>` : "—", k.ptm != null ? "平均每个错因" : "还没有掌握的",
+      "<b>到掌握平均几张卷子</b><span>越少说明题出得越准</span>"),
+    tile("back", "复发", `${k.relapses}<small>次</small>`,
+      k.relapses_recent ? `<span class="chip warm">近 14 天 ${k.relapses_recent}</span>` : `<span class="delta flat">近 14 天 0</span>`,
+      "<b>复发</b><span>已经掌握的错因，后来又错了</span>"),
+  ];
+  $("#kpis").innerHTML = tiles.join("");
+}
+
+// ───────── 错因旅程 ─────────
+let showRuled = false, selected = null;
+const xRange = () => {
+  const a = day(D.start).getTime() - 2 * DAY, b = Math.max(day(D.end).getTime(), day(D.today).getTime()) + 4 * DAY;
+  return [a, b];
+};
+function lanesSvgWidth() { const lane = $("#journey .lane svg") || $("#journey .axis svg"); return lane ? lane.clientWidth : 600; }
+
+function renderJourney() {
+  const box = $("#journey"); box.innerHTML = "";
+  const live = D.causes.filter((c) => c.state !== "推翻");
+  const ruled = D.causes.filter((c) => c.state === "推翻");
+  $("#j-meta").textContent = `${live.length} 个错因`;
+  $("#j-legend").innerHTML = ["复发", "新错", "练习中", "已掌握", "归档"].map((x) => `<span><i style="background:${fill(x)}"></i>${x}</span>`).join("") +
+    `<span><svg width="10" height="10"><circle cx="5" cy="5" r="3.6" fill="var(--ink-2)"/></svg> 作业错</span>` +
+    `<span><svg width="10" height="10"><circle cx="5" cy="5" r="3.2" fill="none" stroke="var(--ink-2)" stroke-width="1.3"/></svg> 作业对</span>` +
+    `<span><svg width="20" height="8"><rect x="0" y="1" width="5" height="6" rx="1.4" fill="var(--accent)"/><rect x="7" y="1" width="5" height="6" rx="1.4" fill="var(--warn)"/><rect x="14" y="1" width="5" height="6" rx="1.4" fill="none" stroke="var(--warm)"/></svg> 卷子</span>`;
+  if (!D.causes.length) { box.innerHTML = `<div class="empty">拍第一张作业照片，认出来的错因会一条一条排在这里。</div>`; return; }
+  box.append(h("div", { class: "axis" }, h("div"), s("svg", { id: "axis" })));
+  for (const c of live) box.append(lane(c));
+  if (ruled.length) {
+    box.append(h("button", { class: "more", onclick: () => { showRuled = !showRuled; renderJourney(); drawJourney(); } },
+      `${showRuled ? "收起" : "已推翻"} ${ruled.length}`));
+    if (showRuled) for (const c of ruled) box.append(lane(c));
+  }
+}
+function lane(c) {
+  const tags = [];
+  const mode = MODE[c.mode];
+  if (mode) tags.push(h("span", { class: `chip ${mode[1]}` }, mode[0] + (c.stuck >= 2 ? ` · 卡 ${c.stuck} 张` : "")));
+  else tags.push(h("span", { class: `chip ${STATE[c.state]?.tone ?? ""}` }, c.state));
+  if (c.waiting) tags.push(h("span", { class: "chip ghost" }, `待收 ${c.waiting}`));
+  tags.push(h("span", { class: "chip ghost" }, c.kind));
+  const el = h("div", { class: `lane${c.state === "推翻" ? " ruled" : ""}${selected === c.id ? " sel" : ""}`, tabindex: 0, role: "button",
+    "data-id": c.id, "aria-label": `${c.claim}，${c.state}`, onclick: () => openDrawer(c.id),
+    onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDrawer(c.id); } } },
+    h("div", { class: "name" }, h("b", { title: c.claim }, c.short), h("div", { class: "tags" }, tags)),
+    s("svg", {}));
+  return el;
+}
+function drawJourney() {
+  const axis = $("#axis"); if (!axis) return;
+  const W = axis.clientWidth; if (!W) return;
+  const [a, b] = xRange();
+  const x = (iso) => 8 + (day(iso).getTime() - a) / (b - a) * (W - 16);
+  const today = x(D.today);
+  // 轴：每周一一个刻度
+  axis.innerHTML = "";
+  const t0 = new Date(a); t0.setDate(t0.getDate() + ((8 - t0.getDay()) % 7));
+  const pxDay = (W - 16) / Math.max(1, (b - a) / DAY);
+  const step = [7, 14, 28, 56, 112].find((k) => k * pxDay >= 52) ?? 112;
+  for (let t = t0.getTime(); t < b; t += step * DAY) {
+    const iso = new Date(t - new Date(t).getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+    const xx = x(iso);
+    if (Math.abs(xx - today) < 34) continue;
+    axis.append(s("g", { class: "tick" }, s("line", { x1: xx, x2: xx, y1: 20, y2: 26, stroke: "var(--line-strong)" }),
+      s("text", { x: xx, y: 15, "text-anchor": "middle" }, md(iso))));
+  }
+  axis.append(s("text", { x: today, y: 15, "text-anchor": "middle", class: "today-t" }, "今天"),
+    s("line", { x1: today, x2: today, y1: 19, y2: 30, stroke: "var(--accent)", "stroke-width": 1.5 }));
+
+  for (const row of document.querySelectorAll("#journey .lane")) {
+    const c = D.causes.find((k) => k.id === row.dataset.id);
+    const svg = row.querySelector("svg"); svg.innerHTML = "";
+    const H = 54, ry = 33, rh = 9;
+    svg.append(s("line", { x1: today, x2: today, y1: 0, y2: H, stroke: "color-mix(in srgb, var(--accent) 45%, transparent)", "stroke-width": 1.2, "stroke-dasharray": "3 3" }));
+    // 色带：状态历史
+    const hist = c.history.length ? c.history : [[c.since || D.start, c.state]];
+    const stop = c.ruled_out ? (c.ruled_out.date || D.today) : D.today;
+    hist.forEach(([d0, st], i) => {
+      const d1 = i + 1 < hist.length ? hist[i + 1][0] : stop;
+      const x0 = x(d0), x1 = Math.max(x(d1), x0 + 4);
+      svg.append(s("rect", { x: x0, y: ry, width: x1 - x0, height: rh, rx: rh / 2, fill: fill(st),
+        "data-tip": `<b>${st}</b><span>${md(d0)} → ${i + 1 < hist.length ? md(d1) : "今天"}</span>` }));
+      if (st === "复发") svg.append(s("path", { d: `M${x0},${ry - 1} l-4,-7 h8 z`, fill: "var(--warm)" }));
+    });
+    // 往后：到期的那一天
+    if (c.due && c.state !== "推翻" && c.due > D.today) {
+      const xd = x(c.due);
+      svg.append(s("line", { x1: today + 3, x2: xd - 6, y1: ry + rh / 2, y2: ry + rh / 2, stroke: "var(--line-strong)", "stroke-width": 1.5, "stroke-dasharray": "2 4", "stroke-linecap": "round" }),
+        s("circle", { cx: xd, cy: ry + rh / 2, r: 5, fill: "var(--card)", stroke: "var(--ink-2)", "stroke-width": 1.3,
+          "data-tip": `<b>${md(c.due)} ${c.todo ?? ""}</b><span>到期</span>` }));
+    }
+    // 作答：学校作业一个圆点，卷子一串小方块
+    const byDate = {};
+    for (const e of c.events.filter((e) => e.src === "学校")) {
+      const k = e.date; byDate[k] = (byDate[k] ?? 0) + 1;
+      const cx = x(e.date) + (byDate[k] - 1) * 9, cy = 18;
+      const t = `<b>${md(e.date)} 学校 · 第${esc(e.no)}题 ${e.ok ? "✓" : "✗"}</b><span>${esc(e.source)}${e.answer && !e.ok ? ` · 写了 ${esc(e.answer)}` : ""}${e.helped ? " · 有提示，不算" : ""}</span>`;
+      svg.append(e.ok ? s("circle", { cx, cy, r: 4, fill: "var(--card)", stroke: "var(--ink-2)", "stroke-width": 1.4, "data-tip": t })
+        : s("circle", { cx, cy, r: 4.4, fill: e.helped ? "var(--line-strong)" : "var(--ink-2)", "data-tip": t }));
+    }
+    for (const sh of c.sheets) {
+      const x0 = x(sh.date) - 2, n = sh.items.length, cw = 5.5, gap = 1.6;
+      const ok = sh.items.filter((i) => i.ok).length;
+      const old = sh.items.filter((i) => i.match === "原错法").length, fresh = sh.items.filter((i) => i.match === "新错法").length;
+      const g = s("g", { "data-tip": `<b>${esc(sh.paper)} · 对 ${ok}/${n}</b><span>${md(sh.date)}${old ? ` · 原错法 ${old}` : ""}${fresh ? ` · 新错法 ${fresh}` : ""}${sh.helped ? " · 有提示，不算" : ""}</span>` });
+      g.append(s("rect", { x: x0 - 3, y: 9, width: n * (cw + gap) - gap + 6, height: 17, rx: 5, fill: "var(--card)", stroke: "var(--line-strong)" }));
+      sh.items.forEach((it, i) => {
+        const xx = x0 + i * (cw + gap), base = { x: xx, y: 13, width: cw, height: 9, rx: 1.6 };
+        if (it.ok) g.append(s("rect", { ...base, fill: "var(--accent)" }));
+        else if (it.match === "原错法" || String(it.match).startsWith("判别")) g.append(s("rect", { ...base, fill: "var(--warn)" }));
+        else if (it.match === "新错法") g.append(s("rect", { ...base, x: xx + .6, y: 13.6, width: cw - 1.2, height: 7.8, fill: "none", stroke: "var(--warm)", "stroke-width": 1.2 }));
+        else g.append(s("rect", { ...base, fill: "var(--line-strong)" }));
+      });
+      svg.append(g);
+    }
+  }
+}
+
+// ───────── 这周 ─────────
+function renderActs() {
+  const box = $("#acts"); box.innerHTML = "";
+  const acts = D.actions;
+  const now = acts.filter((a) => a.kind !== "later"), later = acts.filter((a) => a.kind === "later");
+  $("#a-meta").textContent = now.length ? `${now.length} 件` : "";
+  if (!acts.length) { box.innerHTML = `<div class="empty">这周没有要做的。下次作业照常拍过来。</div>`; return; }
+  const row = (a) => {
+    const el = h("div", { class: `act ${a.tone}` },
+      h("div", { class: "ic", html: icon(a.kind === "later" ? "later" : a.kind) }),
+      h("div", {}, h("div", { class: "t" }, a.title), h("div", { class: "m", title: a.meta }, a.meta),
+        a.detail ? h("div", { class: "say" }, a.detail) : null),
+      a.copy ? h("button", { class: "go", "data-tip": `<b>复制给 agent 的话</b><span>${esc(a.copy)}</span>`,
+        onclick: () => { navigator.clipboard?.writeText(a.copy).then(() => toast("已复制，发给 agent 就行"), () => toast(a.copy)); } }, "复制")
+        : a.cause ? h("button", { class: "go", onclick: () => openDrawer(a.cause) }, "看看") : h("span"));
+    return el;
+  };
+  now.forEach((a) => box.append(row(a)));
+  if (later.length) { if (now.length) box.append(h("div", { class: "sep" })); later.forEach((a) => box.append(row(a))); }
+}
+
+// ───────── 最近收回 ─────────
+function renderSheet() {
+  const L = D.latest, box = $("#sheet");
+  $("#s-legend").innerHTML = [["", "对"], ["hit", "判别命中"], ["old", "原错法"], ["new", "新错法"], ["none", "空白"]]
+    .map(([c, t]) => `<span><span class="pill ${c}" style="width:14px;height:14px;border-radius:4px;display:inline-block;vertical-align:-2px;margin-right:5px"></span>${t}</span>`).join("");
+  if (!L.length) { $("#s-meta").textContent = ""; box.innerHTML = `<div class="empty">举一反三卷收回后，每一题的结果排在这里。</div>`; return; }
+  const [hh, ha] = L.reduce(([a, b], x) => [a + x.hit[0], b + x.hit[1]], [0, 0]);
+  $("#s-meta").textContent = `${L.length} 张 · 命中 ${hh}/${ha}`;
+  box.innerHTML = "";
+  for (const r of L) {
+    const pills = r.items.map((it) => {
+      const cls = it.skipped || it.blank ? "none" : it.ok ? (it.role === "判别" ? "hit" : "") : it.match === "新错法" ? "new" : "old";
+      const what = it.skipped ? "没做到" : it.blank ? "空白" : it.ok ? "对" : (it.match || "错");
+      return `<span class="pill ${cls}" tabindex="0" data-tip="<b>第 ${esc(it.no)} 题 · ${esc(what)}</b><span>${esc(it.short)} · ${esc(it.role)}${it.answer && !it.ok ? ` · 写了 ${esc(it.answer)}` : ""}</span>">${esc(it.no)}</span>`;
+    }).join("");
+    const label = h("div", { class: "lbl", "data-tip": `<b>${esc(r.title)}</b><span>${md(r.date)} · 对 ${r.ok}/${r.count} · 命中 ${r.hit[0]}/${r.hit[1]}${r.helped ? " · 有提示，不算" : ""}</span>` },
+      h("b", { style: "font-weight:500;color:var(--ink)" }, r.paper), `  ${md(r.date)} · ${r.ok}/${r.count}`);
+    box.append(h("div", { class: "srow" }, label, h("div", { class: "pills", html: pills })));
+  }
+}
+
+// ───────── 知识点 ─────────
+const NODE_RANK = (n) => {
+  const st = n.causes.map((c) => c.state);
+  if (st.includes("复发")) return [0, "复发"]; if (st.includes("新错")) return [1, "新错"];
+  if (st.includes("练习中")) return [2, "练习中"]; if (st.includes("已掌握")) return [3, "已掌握"];
+  if (st.includes("归档")) return [4, "归档"]; return [5, n.seen ? "看到会" : "先修"];
+};
+function renderNodes() {
+  const list = D.map.nodes.filter((n) => !n.ghost && !n.cog && (n.causes.length || n.seen))
+    .map((n) => ({ ...n, rank: NODE_RANK(n) })).sort((a, b) => a.rank[0] - b.rank[0] || (a.key ?? 0) - (b.key ?? 0));
+  $("#n-meta").textContent = list.length ? `${list.length} 个` : "";
+  const box = $("#nodes");
+  if (!list.length) { box.innerHTML = `<div class="empty">错因挂上课标知识点后，这里按问题轻重排。</div>`; return; }
+  box.innerHTML = list.slice(0, 8).map((n) => {
+    const st = n.rank[1];
+    const sw = STATE[st] ? fill(st) : "var(--line-strong)";
+    const cog = D.map.nodes.filter((m) => m.cog && m.anchor === n.id).map((m) => m.name);
+    return `<div class="nrow" data-tip="<b>${esc(n.name)}</b><span>${esc(n.id)}${cog.length ? " · 底下：" + esc(cog.join("、")) : ""}</span>">
+      <span class="sw" style="background:${sw}"></span><span class="nm">${esc(n.name)}</span>
+      <span class="gr">${esc(n.grade ?? "")}</span><span class="chip ${STATE[st]?.tone ?? "ghost"}">${n.causes.length ? `${st} · ${n.causes.length}` : st}</span></div>`;
+  }).join("");
+}
+
+// ───────── 错题墙 ─────────
+function renderWall() {
+  const box = $("#wall"); box.innerHTML = "";
+  const live = D.causes.filter((c) => c.state !== "推翻");
+  for (const c of live) {
+    const origin = c.events.filter((e) => e.src === "学校" && !e.ok);
+    if (!origin.length) continue;
+    const cards = origin.map((e) => {
+      const after = c.events.filter((x) => x.date > e.date || (x.date === e.date && x !== e && x.src !== "学校"));
+      const trail = after.slice(0, 14).map((x) => `<span class="${x.helped ? "h" : x.ok ? "y" : "n"}" data-tip="<b>${md(x.date)} ${x.src === "学校" ? "学校" : esc(x.paper)} ${x.ok ? "✓" : "✗"}</b><span>${esc(x.role || x.source)}</span>">${x.ok ? "✓" : "✗"}</span>`).join("");
+      const img = e.crop ? `<img src="${esc(e.crop)}" alt="原题切图" data-src="${esc(e.crop)}" data-blank="${esc(e.blank)}">` : `<div class="stem">${esc(e.stem || "（没有切图）")}</div>`;
+      const flip = e.crop && e.blank ? `<button class="chip ghost flip" onclick="const i=this.parentNode.querySelector('img');const b=i.dataset.blank;const on=i.getAttribute('src')===b;i.src=on?i.dataset.src:b;this.textContent=on?'空白版':'原样'">空白版</button>` : "";
+      return `<div class="wcard"><div class="img">${img}${flip}</div><div class="body">
+        <div class="src"><span>${md(e.date)} · ${esc(e.source)}</span><span>第 ${esc(e.no)} 题</span></div>
+        ${e.answer ? `<div class="wrote">写了 <b>${esc(e.answer)}</b></div>` : ""}
+        <div class="trail"><em>之后</em>${trail || `<span class="h">·</span>`}</div></div></div>`;
+    }).join("");
+    const sec = h("div", { class: "card wsec" },
+      h("div", { class: "hd" }, h("h2", {}, c.claim), h("span", { class: `chip ${STATE[c.state]?.tone ?? ""}` }, c.state),
+        h("div", { class: "spacer", style: "flex:1" }), h("button", { class: "chip ghost", onclick: () => openDrawer(c.id) }, "详情")),
+      h("div", { class: "wcards", html: cards }));
+    box.append(sec);
+  }
+  if (!box.children.length) box.innerHTML = `<div class="card empty">学校作业里认出的错题会贴在这里。识别时给每道错题一个框（box），就能切出原题。</div>`;
+}
+
+// ───────── 病根地图 ─────────
+function drawMap() {
+  const box = $("#map"); if (!box || box.closest("[hidden]")) return;
+  const nodes = D.map.nodes.map((n) => ({ ...n, rank: NODE_RANK(n) }));
+  $("#m-legend").innerHTML = ["复发", "新错", "练习中", "已掌握"].map((x) => `<span><i style="background:${fill(x)}"></i>${x}</span>`).join("") +
+    `<span><i style="background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong)"></i>先修</span>`;
+  if (!nodes.length) { box.innerHTML = `<div class="empty">错因挂上知识点后，这里画出它们和它们的先修。</div>`; return; }
+  // 分层：出错的知识点在最右，先修往左一层层排；认知节点挂在它的知识点下面
+  const pre = D.map.edges.filter((e) => e[2] === "pre");
+  const main = nodes.filter((n) => !n.cog);
+  const layer = {}; for (const n of main) layer[n.id] = 0;
+  for (let i = 0; i < 6; i++) for (const [f, t] of pre) if (f in layer && t in layer) layer[f] = Math.max(layer[f], layer[t] + 1);
+  const depth = Math.max(0, ...Object.values(layer));
+  const NW = 208, NH = 42, CG = 84, RG = 12, top = 38, left = 16;
+  const colX = (l) => left + (depth - l) * (NW + CG);
+  const placed = {};
+  const kids = (n) => nodes.filter((m) => m.cog && m.anchor === n.id);
+  const blockH = (n) => NH + kids(n).length * (NH + RG);
+  for (let l = 0; l <= depth; l++) {
+    let want = main.filter((n) => layer[n.id] === l).map((n) => {
+      const ts = pre.filter((e) => e[0] === n.id && placed[e[1]]).map((e) => placed[e[1]].y);
+      return { n, y: ts.length ? ts.reduce((a, b) => a + b, 0) / ts.length : null };
+    });
+    want.sort((a, b) => (a.y ?? 1e9) - (b.y ?? 1e9) || a.n.rank[0] - b.n.rank[0]);
+    let yy = top;
+    for (const { n, y } of want) {
+      const y0 = Math.max(yy, y ?? yy);
+      placed[n.id] = { x: colX(l), y: y0, n, w: NW };
+      kids(n).forEach((m, i) => { placed[m.id] = { x: colX(l) + 24, y: y0 + (i + 1) * (NH + RG), n: m, w: NW - 24 }; });
+      yy = y0 + blockH(n) + RG + 6;
+    }
+  }
+  let yy = Math.max(top, ...Object.values(placed).map((p) => p.y + NH + RG));
+  for (const m of nodes.filter((m) => m.cog && !placed[m.id])) { placed[m.id] = { x: colX(0), y: yy, n: m, w: NW }; yy += NH + RG; }
+  const W = left * 2 + (depth + 1) * (NW + CG) - CG, Hh = Math.max(...Object.values(placed).map((p) => p.y + NH)) + 10;
+  const svg = s("svg", { width: W, height: Hh, viewBox: `0 0 ${W} ${Hh}` });
+  for (let l = depth; l >= 0; l--) svg.append(s("text", { x: colX(l), y: 18, class: "colh" }, l === 0 ? "出错的地方" : l === 1 ? "先修" : `先修的先修`));
+  for (const [from, to, kind] of D.map.edges) {
+    const a = placed[from], b = placed[to]; if (!a || !b) continue;
+    let d;
+    if (kind === "cog") d = `M${b.x + 12},${b.y + NH} V${a.y + NH / 2} H${a.x}`;
+    else {
+      const x1 = a.x + a.w, y1 = a.y + NH / 2, x2 = b.x - 2, y2 = b.y + NH / 2;
+      d = `M${x1},${y1} C${x1 + CG / 2},${y1} ${x2 - CG / 2},${y2} ${x2},${y2}`;
+    }
+    svg.append(s("path", { d, fill: "none", stroke: "var(--line-strong)", "stroke-width": 1.3, "stroke-dasharray": kind === "cog" ? "3 3" : null,
+      "marker-end": kind === "pre" ? "url(#arr)" : null }));
+  }
+  svg.prepend(s("defs", {}, s("marker", { id: "arr", viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto" },
+    s("path", { d: "M0,0 L8,4 L0,8 z", fill: "var(--line-strong)" }))));
+  for (const { x, y, n, w } of Object.values(placed)) {
+    const st = n.rank[1], col = STATE[st] ? `var(${STATE[st].c})` : null;
+    const g = s("g", { class: "node", "data-tip": `<b>${esc(n.name)}</b><span>${n.cog ? "课标以下的认知节点" : esc(n.id)}${n.grade ? " · " + esc(n.grade) : ""}${n.causes.length ? " · 错因 " + n.causes.map((c) => c.id + " " + c.state).join("、") : n.ghost ? " · 先修，还没在作业里见过" : ""}</span>`, tabindex: 0 });
+    g.append(s("rect", { x, y, width: w, height: NH, rx: 10,
+      fill: n.ghost ? "var(--card)" : col ? `color-mix(in srgb, ${col} 16%, var(--card))` : "var(--soft)",
+      stroke: n.ghost ? "var(--line-strong)" : col ? `color-mix(in srgb, ${col} 40%, transparent)` : "var(--line)", "stroke-dasharray": n.ghost ? "4 3" : null }));
+    if (col && !n.ghost) g.append(s("rect", { x: x + 8, y: y + NH / 2 - 4, width: 8, height: 8, rx: 4, fill: col }));
+    const tx = col && !n.ghost ? x + 24 : x + 12;
+    const label = n.name.length > 11 ? n.name.slice(0, 10) + "…" : n.name;
+    g.append(s("text", { x: tx, y: y + NH / 2 + 4.5, style: n.cog ? "font-style:italic" : n.ghost ? "fill:var(--muted)" : "" }, label));
+    const right = [n.grade && !n.cog ? n.grade : "", n.causes.length ? `${n.causes.length}` : ""].filter(Boolean).join(" · ");
+    if (right) g.append(s("text", { x: x + w - 10, y: y + NH / 2 + 4.5, "text-anchor": "end", style: "fill:var(--muted);font-size:11.5px" }, right));
+    g.addEventListener("click", () => { const c = n.causes[0]; if (c) openDrawer(c.id); });
+    svg.append(g);
+  }
+  box.innerHTML = ""; box.append(svg);
+  if (D.has3d) box.append(h("p", { style: "margin:14px 4px 0;font-size:13px" }, h("a", { href: "知识图谱.html", style: "color:var(--accent)" }, "整张图谱的 3D 视图 →")));
+}
+
+// ───────── 抽屉：一个错因的全部 ─────────
+function openDrawer(id) {
+  const c = D.causes.find((k) => k.id === id); if (!c) return;
+  selected = id;
+  for (const l of document.querySelectorAll(".lane")) l.classList.toggle("sel", l.dataset.id === id);
+  const shots = c.events.filter((e) => e.src === "学校" && !e.ok && e.crop).slice(0, 4)
+    .map((e) => `<img src="${esc(e.crop)}" alt="原题" title="${md(e.date)} 第${esc(e.no)}题">`).join("");
+  const evs = c.events.map((e) => `<li><span class="d">${md(e.date)}</span><span style="color:${e.helped ? "var(--muted)" : e.ok ? "var(--good)" : "var(--warm)"}">${e.ok ? "✓" : "✗"}</span>
+      <span>${e.src === "学校" ? esc(e.source) : esc(e.paper) + " · " + esc(e.role)} 第${esc(e.no)}题${!e.ok && e.answer ? ` · 写了 ${esc(e.answer)}` : ""}${e.match && !e.ok ? ` <span class="r">${esc(e.match)}</span>` : ""}${e.helped ? ` <span class="r">有提示</span>` : ""}</span></li>`).join("");
+  const mode = MODE[c.mode];
+  const next = c.state === "推翻" ? `推翻：${esc(c.ruled_out?.why ?? "")}` : c.todo ? `${c.mode ? (mode?.[0] ?? c.mode) : c.todo} · ${c.due && c.due > D.today ? md(c.due) + " 起" : "现在"}` : "—";
+  const dr = $("#drawer");
+  dr.innerHTML = `<div class="top"><div style="flex:1"><h3>${esc(c.claim)}</h3><div class="tags">
+      <span class="chip ${STATE[c.state]?.tone ?? ""}">${c.state}</span><span class="chip ghost">${esc(c.kind)}</span>
+      ${mode ? `<span class="chip ${mode[1]}">${mode[0]}${c.stuck >= 2 ? ` · 卡 ${c.stuck} 张` : ""}</span>` : ""}
+      ${c.pending ? `<span class="chip accent">候选</span>` : ""}${c.relapses ? `<span class="chip warm">复发 ${c.relapses}</span>` : ""}
+      ${c.nodes.map((n) => `<span class="chip ghost" title="${esc(n.id)}">${esc(n.name)}</span>`).join("")}</div></div>
+      <button class="x" aria-label="关上" onclick="closeDrawer()">${icon("close")}</button></div>
+    <div class="in">
+      <section><h4>下一步</h4><div>${next}</div>${c.state !== "推翻" ? `<div class="q" style="margin-top:8px">“${esc(c.ask)}”</div>` : ""}</section>
+      ${c.wrong_as ? `<section><h4>这个想法会写成</h4><div class="q">${esc(c.wrong_as)}</div>${c.looks_like ? `<div style="color:var(--muted);font-size:13px;margin-top:6px">同类题：${esc(c.looks_like)}</div>` : ""}</section>` : ""}
+      ${shots ? `<section><h4>原题</h4><div class="shots">${shots}</div></section>` : ""}
+      <section><h4>每一次 · ${c.events.length}</h4><ul>${evs || "<li>—</li>"}</ul></section>
+      ${c.notes.length ? `<section class="notes"><h4>依据</h4>${c.notes.map((n) => `<p>${esc(n.what)}<br><span style="color:var(--muted);font-size:12px">${esc(n.date ?? "")} ${esc(n.source ?? "")}</span></p>`).join("")}</section>` : ""}
+    </div>`;
+  dr.classList.add("on"); dr.setAttribute("aria-hidden", "false"); $("#scrim").classList.add("on");
+  setTimeout(() => dr.querySelector(".x")?.focus(), 50);
+}
+function closeDrawer() {
+  $("#drawer").classList.remove("on"); $("#drawer").setAttribute("aria-hidden", "true"); $("#scrim").classList.remove("on");
+  selected = null; for (const l of document.querySelectorAll(".lane")) l.classList.remove("sel");
+}
+$("#scrim").addEventListener("click", closeDrawer);
+addEventListener("keydown", (e) => { if (e.key === "Escape") { closeDrawer(); hideTip(); } });
+
+// ───────── 开 ─────────
+function drawAll() { drawJourney(); drawMap(); }
+renderKpis(); renderJourney(); renderActs(); renderSheet(); renderNodes(); renderWall();
+let saved = "auto"; try { saved = localStorage.getItem(themeKey) || "auto"; } catch {}
+setTheme(saved);
+setView(["overview", "wall", "map"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview");
+addEventListener("hashchange", () => { const v = location.hash.slice(1); if (["overview", "wall", "map"].includes(v)) setView(v); });
+new ResizeObserver(() => drawJourney()).observe($("#journey"));
+</script>
+</body>
+</html>

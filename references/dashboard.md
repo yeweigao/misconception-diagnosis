@@ -13,7 +13,7 @@ python3 scripts/learner.py dashboard <孩子>   # 写出 <孩子>/知识图谱.h
 python3 scripts/dashboard.py <孩子>           # 同上，直接调生成器
 ```
 
-按需生成：家长平时看 `错题本.html` 就够了。生成过一次之后，`learner.py round` 每轮会顺手刷它（刷不上只报一声，不挡写档）。
+按需生成：家长平时看 `工作台.html` 就够了（`scripts/workboard.py`，每轮自动刷新）。生成过一次之后，`learner.py round` 每轮会顺手刷它（刷不上只报一声，不挡写档）。
 每次重建，节点位置不变（位置由节点 id 的哈希决定），亮起来的地方越长越多。
 
 ## 图里有什么

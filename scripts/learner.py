@@ -594,6 +594,12 @@ def attempts(record: dict) -> dict[str, list[dict]]:
     return out
 
 
+def mark(history: list, when: date, state: str) -> None:
+    """状态历史：变了才记一笔。"""
+    if history[-1][1] != state:
+        history.append((when, state))
+
+
 def status(cause: dict, tries: list[dict], on: date | None = None) -> dict:
     """一个错因现在在哪：state、上一次错、掌握日、已复查几次、卡了几轮、复发几次、下一步做什么、什么时候。"""
     on = on or today()
@@ -613,6 +619,7 @@ def status(cause: dict, tries: list[dict], on: date | None = None) -> dict:
     for t in tries:
         if not t["helped"] and t["role"] != "前置":
             groups[t["group"]].append(t)
+    history = [(last_wrong, state)]
     for _, group in sorted(groups.items()):
         when = group[0]["date"]
         practice = [t for t in group if t["kind"] == "举一反三" and t["role"] not in NOT_PRACTICE]
@@ -631,8 +638,10 @@ def status(cause: dict, tries: list[dict], on: date | None = None) -> dict:
             if state in ("已掌握", "归档"):
                 state, mastered, reviews, stuck = "复发", None, 0, 0
                 relapses += 1
+            mark(history, when, state)
             continue
         if not checks:
+            mark(history, when, state)
             continue
         spaced = (when - last_wrong).days >= SPACING
         if state in ("新错", "复发") and spaced:      # 没经过练习就做对：先算练习中，再隔开对一次才算掌握
@@ -643,6 +652,7 @@ def status(cause: dict, tries: list[dict], on: date | None = None) -> dict:
             reviews += 1
             if reviews >= 2:
                 state = "归档"
+        mark(history, when, state)
 
     if state in ("新错", "复发"):
         due = on
@@ -654,7 +664,8 @@ def status(cause: dict, tries: list[dict], on: date | None = None) -> dict:
     else:
         due, todo = None, None
     return {**base, "state": state, "last_wrong": last_wrong, "mastered": mastered, "reviews": reviews,
-            "due": due, "todo": todo, "stuck": stuck, "relapses": relapses, "papers": len(papers)}
+            "due": due, "todo": todo, "stuck": stuck, "relapses": relapses, "papers": len(papers),
+            "history": history}
 
 
 def statuses(record: dict, on: date | None = None) -> dict[str, dict]:
@@ -1229,16 +1240,18 @@ def progress(record: dict) -> dict:
 
 # ═════════════════════════ 命令行 ═════════════════════════
 
-def refresh_views(child: str) -> None:
+def refresh_views(child: str, on: date | None = None) -> None:
     """写档之后顺手刷视图。刷不上只报一声：档案已经落盘。"""
     try:
+        import workboard
+        board = workboard.build(child, on)
         book_html(load(child), child)
-        refreshed = "错题本.html"
+        refreshed = "工作台.html、错题本.html"
         if (folder(child) / "知识图谱.html").exists():      # 用过工作台的才顺手刷它
             from dashboard import build_dashboard
             build_dashboard(child, verbose=False)
             refreshed += "、知识图谱.html"
-        print(f"  {refreshed} 已刷新")
+        print(f"  {refreshed} 已刷新 → {board}")
     except Exception as error:  # noqa: BLE001 — 任何原因都不能挡写档
         print(f"  （视图没刷上：{error}）")
 
@@ -1321,7 +1334,7 @@ def main(argv: list[str]) -> int:
             print("\n" + report)
         plan_path = folder(child) / "下一张.json"
         plan_path.write_text(json.dumps(result["plan"], ensure_ascii=False, indent=2, default=str) + "\n", encoding="utf-8")
-        refresh_views(child)
+        refresh_views(child, on)
         print("\n═══ 给家长 ═══\n" + result["brief"])
         print("\n═══ 给出卷 ═══\n" + next_text(result["plan"]) + f"\n（配方也写进了 {plan_path}）")
     elif command in ("add", "collect"):
@@ -1341,7 +1354,7 @@ def main(argv: list[str]) -> int:
         print("\n".join(f"  {d}" for d in done))
         if report:
             print("\n" + report)
-        refresh_views(child)
+        refresh_views(child, on)
     return 0
 
 

@@ -20,7 +20,7 @@
 | 归因 | 错因分四类（概念 / 方法 / 触发 / 习惯），落到一句能被否掉的话；分不清就并列几个候选，出判别题排除 | `taxonomy_lookup.py` 查课标、先修与误解研究 |
 | 举一反三 | 按配方出一两页：搭桥、变式、换外壳、对照、原题、复查、前置；答案页顶上给家长一框 | `round` 给配方 → `paperkit.mjs` |
 | 回收 | 做完的卷子逐题对答案和预写错答，判别题自动判谁输谁赢；之后的学校作业里认出同类题 | `round` |
-| 错题本 | 新错 → 练习中 → 已掌握 → 归档，或复发；练不过换路、三张不过请家长当面讲；到期复查先等学校作业 | `错题本.html`（每轮自动刷新） |
+| 错题本 | 新错 → 练习中 → 已掌握 → 归档，或复发；练不过换路、三张不过请家长当面讲；到期复查先等学校作业 | `工作台.html` + `错题本.html`（每轮自动刷新） |
 
 ## 仓库结构
 
@@ -32,14 +32,15 @@
 | `scripts/recipes.json` | 举一反三配方：每类错因出哪几类题、各几道（learner.py 与 paperkit 共用） |
 | `scripts/taxonomy_lookup.py` | 查图谱：课标骨架（cn-math）与误解研究（Marble） |
 | `scripts/selftest.py` | 自测：错题本规则、切图、回收、出卷检查、全部范例构建 |
-| `scripts/learner_map.py`、`scripts/dashboard.py` + `scripts/dashboard/` | 两个视图：静态知识地图、3D 知识图谱工作台 |
+| `scripts/workboard.py` + `scripts/workboard/` | 工作台：家长看的一页（五个数、错因旅程、这周要做的、收回的卷子、错题墙、病根地图），单文件、可离线打开 |
+| `scripts/learner_map.py`、`scripts/dashboard.py` + `scripts/dashboard/` | 另两个视图：静态知识地图、3D 知识图谱 |
 | `references/learner-record.md` | 错题本与本轮.json 的格式 |
 | `references/reading-and-attribution.md` | 识别与归因的细则：读法经验、判别、前置探测 |
 | `references/paper-rules.md` | 出卷的细则：配方、硬要求、答案页、换路与当面讲 |
 | `references/question-patterns.md` | 题型构造的想法库、已见的误解模式 |
 | `references/taxonomy-source.md` | 两个图谱来源：怎么查、许可、可信度、测过的版本 |
 | `references/dashboard.md` | 3D 工作台的说明 |
-| `examples/loop-demo/` | 完整循环演示（虚构的孩子）和 `两种失败.py`，新写法以它为准 |
+| `examples/loop-demo/` | 完整循环演示（虚构的孩子）、`两种失败.py`、`工作台演示.py`，新写法以它为准 |
 | `examples/` 其余四个 | 早期的深度诊断案例（看归因能追多深） |
 
 ## 快速开始
@@ -59,6 +60,7 @@ python3 scripts/selftest.py                     # 自测；--quick 只测错题�
 python3 scripts/learner.py round <孩子> 本轮.json   # 每一轮就这一条：作业识别、收回的卷子都放进本轮.json
 node    <卷子目录>/出卷.mjs                       # 照「给出卷」出卷；meta.child 写了就自动登记
 python3 examples/loop-demo/两种失败.py            # 看卡住换路、遗忘复发、判别查清怎么走
+python3 examples/loop-demo/工作台演示.py          # 一个月的虚构档案 → 工作台.html，打开看看
 ```
 
 孩子的档案默认放在 `~/Documents/错题图谱/<孩子>/`（可用 `MD_LEARNERS` 另指），不在仓库里。

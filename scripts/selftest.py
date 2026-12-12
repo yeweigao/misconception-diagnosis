@@ -36,7 +36,7 @@ def case(name):
             print(f"  ✓ {name}")
         except Exception as error:  # noqa: BLE001
             FAILED.append(name)
-            print(f"  ✗ {name}：{error}")
+            print(f"  ✗ {name}：{error!r}")
         return fn
     return wrap
 
@@ -300,6 +300,30 @@ def _():
     assert build_dashboard("循环", verbose=False).exists()
     page = learner.book_html(r, "循环").read_text(encoding="utf-8")
     assert "预测命中 11/12" in page and "按知识点看" in page
+
+
+@case("工作台：一页总览，数字和错题本对得上，这周该做的排对")
+def _():
+    import importlib.util
+    import workboard
+    spec = importlib.util.spec_from_file_location("board_demo", REPO / "examples/loop-demo/工作台演示.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    page = module.main().read_text(encoding="utf-8")
+    assert "/*__DATA__*/null" not in page and "<title>小满 · 错题本工作台</title>" in page
+    data = workboard.build_data(learner.load("小满"), "小满", module.TODAY)
+    k = data["kpi"]
+    assert (k["open"], k["mastered"], k["archived"], k["relapses"], k["mastered_delta"]) == (3, 2, 1, 1, -1), k
+    assert k["hit"] == [28, 29], k["hit"]
+    states = {c["id"]: c["state"] for c in data["causes"]}
+    assert states == {"c1": "归档", "c2": "新错", "c3": "已掌握", "c4": "复发", "cA": "新错", "cB": "推翻"}, states
+    assert [c["id"] for c in data["causes"]][:2] == ["c2", "c4"], "要管的排前面"
+    assert data["causes"][0]["id"] == "c2" and data["causes"][0]["mode"] == "当面讲"
+    kinds = [a["kind"] for a in data["actions"]]
+    assert kinds[0] == "talk" and "collect" in kinds and "print" in kinds, kinds
+    assert all(c["history"] for c in data["causes"] if c["state"] != "推翻"), "旅程缺状态历史"
+    learner.refresh_views("循环")
+    assert (learner.folder("循环") / "工作台.html").exists()
 
 
 # ═════════════════════════ 出卷 ═════════════════════════
