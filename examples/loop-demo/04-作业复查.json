@@ -1,0 +1,11 @@
+{
+  "sightings": [{
+    "date": "2026-11-18", "kind": "学校", "source": "第 6 单元测验",
+    "summary": "单元测验，分数题夹在别的题中间",
+    "items": [
+      { "no": "3(2)", "stem": "1/5 ○ 1/8", "answer": ">", "correct": true, "cause": "c1", "nodes": ["cnm_p227"] },
+      { "no": "5", "stem": "1/2、1/6、1/3 从小到大", "answer": "1/6<1/3<1/2", "correct": true, "cause": "c2", "nodes": ["cnm_p227"] },
+      { "no": "7", "stem": "两位数乘两位数", "answer": "1032", "correct": true }
+    ]
+  }]
+}

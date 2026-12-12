@@ -115,7 +115,7 @@ P.box(`<b>卷首规矩（每道比大小的题都用）：</b>① 先停一下�
 const [who2, who5] = concept.sharers;
 
 P.section("先确认一下概念（单独做，不急）", { nodes: ["cnm_p079", "m1"] })
-  .q({ pts: 3, ans: `${who2} 个小朋友分的那张` },
+  .q({ pts: 3, choice: true, ans: `${who2} 个小朋友分的那张` },
     `一样大的两张饼，一张平均分给 ${who2} 个小朋友，一张平均分给 ${who5} 个小朋友。每个小朋友分到的更多的是（ ${who2} 个小朋友分的那张 / ${who5} 个小朋友分的那张 ），圈一个。{分}`)
   .q({ pts: 3, ans: `${f(larger(...concept.pies))} 大` },
     `两块一样大的圆饼，分别平均分成 ${concept.pies[0][1]} 份和 ${concept.pies[1][1]} 份，各取一份。哪个分数大？把它圈出来。{分}`,

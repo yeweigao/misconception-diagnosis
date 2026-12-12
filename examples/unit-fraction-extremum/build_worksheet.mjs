@@ -57,7 +57,7 @@ const P = new Paper({ full: 100,
 P.section("先探一探（这四题是帮你找卡点的）", { nodes: ["cnm_p227"] })
   .q({ pts: 6, ans: `${unitMax(...probe.strips)} 大` },
     "下面两条纸带一样长，涂色的是其中的一份。哪个分数大？把它圈出来。{分}",
-    ...probe.strips.map((n) => `${note("纸带")}&nbsp;&nbsp;${strip(n)}`),
+    ...probe.strips.map((n) => `${note("纸带")}&nbsp;&nbsp;${strip(n, 1, { label: true })}`),
     `${probe.strips.map((n) => frac(1, n)).join(" 和 ")}，大的是（把上面对应的分数圈出来即可）`)
   .space(0.8)
   .q({ pts: 6, ans: `圈 ${probe.pool.filter((v) => v > probe.den).join("、")}` },
@@ -69,7 +69,7 @@ P.section("先探一探（这四题是帮你找卡点的）", { nodes: ["cnm_p22
     `能 / 不能（圈一个）。因为填 ${probe.den} 以后，两边就 ${blank("6em")} 了。`)
   .q({ pts: 4, ans: `${sameDenMax(probe.same.den, ...probe.same.nums)} 大` },
     `这两条纸带都平均分成了 ${probe.same.den} 份，涂色的份数不同。哪个分数大？把它圈出来。{分}`,
-    ...probe.same.nums.map((k) => strip(probe.same.den, k)));
+    ...probe.same.nums.map((k) => strip(probe.same.den, k, { label: true })));
 
 // ───────── 二、分母说了算：情境 → 图示 → 抽象 ─────────
 
@@ -79,7 +79,7 @@ P.section("分母说了算（分子都是 1 的时候）", { nodes: ["cnm_p079",
     unit.sharers.map((n) => `${n} 个小朋友分的那份大`).join("　/　"))
   .q({ pts: 8, ans: descending(unit.strips.map((n) => [1, n])) },
     "看图排队：三条一样长的纸带，分的份数不同，涂色的都是一份。给它们从大到小排队。{分}",
-    ...unit.strips.map((n) => strip(n)),
+    ...unit.strips.map((n) => strip(n, 1, { label: true })),
     `${blank()} ＞ ${blank()} ＞ ${blank()} ${note(`（在横线上填 ${unit.strips.map((n) => tex(`\\tfrac{1}{${n}}`)).join("、")}）`)}`)
   .newPage()
   .q({ pts: 8, ans: `大的是 ${unit.pairs.map((pair) => unitMax(...pair)).join("、")}；一句话填「小」` },
@@ -109,7 +109,7 @@ P.space(2.2).section("分子说了算（分母相同的时候）", { nodes: ["cn
     `情境读数：一块披萨平均切成 ${pizza.den} 块。弟弟拿了 ${pizza.nums[0]} 块，是这块披萨的${slot}；哥哥拿了 ${pizza.nums[1]} 块，是这块披萨的${slot}。{分}`)
   .q({ pts: 4, ans: `${sameDenMax(strips.den, ...strips.nums)} 大` },
     `看图比：两条纸带都平均分成了 ${strips.den} 份，涂色的份数不同。哪个分数大？把它圈出来。{分}`,
-    ...strips.nums.map((k) => strip(strips.den, k)))
+    ...strips.nums.map((k) => strip(strips.den, k, { label: true })))
   .q({ pts: 5, ans: descending([...order.nums].sort((a, b) => b - a).map((n) => [n, order.den])) },
     `脱图排队：把 ${order.nums.map((n) => frac(n, order.den)).join("、")} 从大到小排队。{分}`,
     `${blank()} ＞ ${blank()} ＞ ${blank()} ${note("（在横线上填上面三个分数）")}`)

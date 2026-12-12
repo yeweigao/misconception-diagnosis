@@ -4,14 +4,14 @@
 
   project()   取子图：档案里出现过的课标节点，加上它们的先修（硬边追两层、软边一层）；
               有问题的节点再加直接后继；
-              课标以下的认知节点挂在同一条猜测（或同一道题）里的课标节点下面。猜测的 related 节点（相关但本身
+              课标以下的认知节点挂在同一个错因（或同一道题）里的课标节点下面。错因的 related 节点（相关但本身
               没问题，如把规则「借」过来的整数比大小）也进子图、也挂线，但不产生状态。
   infer()     推断：只给没亲眼看到的节点，且与亲眼看到的分开标。
                 做对了的节点，它的硬先修大概率也会         → 推断会
-                做错了还没有猜测解释的节点，先查它的直接先修 → 上游待查
+                做错了还没有归因的节点，先查它的直接先修 → 上游待查
                 有问题的节点，它的直接后继学起来会受影响      → 可能受影响
-              已经有猜测解释的问题不往上游推：病因已经定位，再怀疑上游只会把家长带偏。
-  render()    分层排版（先修在左，后继在右），认知节点排在课标层下面；附猜测与待收回的卷子。
+              已经归了因的问题不往上游推：病因已经定位，再怀疑上游只会把家长带偏。
+  render()    分层排版（先修在左，后继在右），认知节点排在课标层下面；附错因与待收回的卷子。
 
 推断是给大人看的提示，不是结论：它不进档案，每次从证据重算。
 """
@@ -21,7 +21,7 @@ from __future__ import annotations
 import html
 from collections import defaultdict
 
-from learner import OBSERVED, node_states
+from learner import OBSERVED, is_curriculum, node_states, statuses
 
 INFERRED = ["推断会", "上游待查", "可能受影响"]
 STYLE = {  # 状态 → (底色, 字色, 边框, 虚线)
@@ -39,15 +39,11 @@ OK = {"会·测实", "看到会"}
 PROBLEM = {"问题·测实", "有问题"}
 
 
-def is_curriculum(node: str) -> bool:
-    return node.startswith("cn")
-
-
 # ── 取子图 ──
 
 def project(record: dict, graph) -> dict:
     observed = node_states(record)
-    related = {n for b in record["beliefs"] for n in b.get("related", []) if n in graph.topics}
+    related = {n for b in record["causes"] for n in b.get("related", []) if n in graph.topics}
     seeds = [n for n in observed if is_curriculum(n) and n in graph.topics]
     nodes: set[str] = set(seeds) | related
     edges: set[tuple[str, str, str]] = set()   # (先修, 后继, 强度)
@@ -73,9 +69,9 @@ def project(record: dict, graph) -> dict:
             if topic["id"] in nodes:
                 edges.add((topic["id"], a, edge.get("strength", "")))
 
-    # 认知节点：挂到同一条猜测里的课标节点下
+    # 认知节点：挂到同一个错因里的课标节点下
     anchors: dict[str, list[str]] = defaultdict(list)
-    groups = [[*b["nodes"], *b.get("related", [])] for b in record["beliefs"]]
+    groups = [[*b.get("nodes", []), *b.get("related", [])] for b in record["causes"]]
     groups += [it.get("nodes", []) for s in record["sightings"] for it in s.get("items", [])]
     for group in groups:
         curriculum = [n for n in group if n in nodes]
@@ -107,7 +103,7 @@ def infer(sub: dict) -> dict[str, str]:
         if strength == "hard":
             hard_before[b].append(a)
 
-    # 「有问题」的节点已由猜测解释，不往上游推；只有做错了还没解释的「存疑」，才先查上游
+    # 「有问题」的节点已经归了因，不往上游推；只有做错了还没解释的「存疑」，才先查上游
     for node, s in observed.items():
         if s == "存疑" and is_curriculum(node):
             for p in hard_before[node]:
@@ -161,7 +157,7 @@ def render(record: dict, sub: dict, state: dict[str, str]) -> str:
     # 认知节点：排在所挂课标节点的下方，同一列依次往下，有问题的排在前面
     severity = {s: i for i, s in enumerate(OBSERVED)}
     stack: dict[int, int] = defaultdict(int)
-    first_seen = {n: i for i, b in reversed(list(enumerate(record["beliefs"]))) for n in b["nodes"]}
+    first_seen = {n: i for i, b in reversed(list(enumerate(record["causes"]))) for n in b.get("nodes", [])}
     for n, anchor in sorted(sub["anchors"].items(),
                             key=lambda kv: (severity.get(state.get(kv[0]), 9), first_seen.get(kv[0], 99), kv[0])):
         main = [a for a in anchor if a not in sub["loose"]]
@@ -175,6 +171,9 @@ def render(record: dict, sub: dict, state: dict[str, str]) -> str:
         x, y = pos[host] if host else (PAD, top_band)
         pos[r] = (max(PAD, x - (W + GX)), y)
 
+    if not pos:
+        pos[""] = (PAD, PAD)   # 空档案：画一张空图，页面照常出
+        sub["names"][""] = "（还没有课标节点）"
     width = max(x for x, _ in pos.values()) + W + PAD + 48
     height = max(y for _, y in pos.values()) + H + PAD
 
@@ -222,13 +221,14 @@ def render(record: dict, sub: dict, state: dict[str, str]) -> str:
         f'<span class="key"><i style="background:{STYLE[s][0]};border:1.6px {"dashed" if STYLE[s][3] else "solid"} '
         f'{STYLE[s][2]}"></i>{s}</span>' for s in OBSERVED + INFERRED + ["没碰过"])
 
+    states = statuses(record)
     beliefs = "".join(
-        f'<tr><td>{b["id"]}</td><td><b>{b["status"]}</b></td><td>{html.escape(b["claim"])}'
-        + (f'<div class="next">下一步：{html.escape(b["next"])}</div>' if b.get("next") and b["status"] in ("猜测", "有支持") else "")
-        + "</td></tr>" for b in record["beliefs"])
+        f'<tr><td>{b["id"]}</td><td><b>{states[b["id"]]["state"]}</b></td><td>{html.escape(b["claim"])}'
+        + (f'<div class="next">下一步：{states[b["id"]]["todo"]}（{states[b["id"]]["due"]} 起）</div>' if states[b["id"]]["todo"] else "")
+        + "</td></tr>" for b in record["causes"])
     pending = "".join(
-        f'<li>{e["date"]}《{html.escape(e.get("title", ""))}》检验 {", ".join(e.get("tests", []))}</li>'
-        for e in record["experiments"] if e.get("status") != "已回收")
+        f'<li>{e.get("date", "")}《{html.escape(e.get("title", ""))}》错因 {", ".join(e.get("causes", []))}</li>'
+        for e in record["papers"] if e.get("status") != "已回收")
 
     name = html.escape(record["child"].get("name", ""))
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
@@ -256,7 +256,7 @@ td:first-child {{ color:var(--mute); width:3em; }} td:nth-child(2) {{ width:4.5e
 <div class="sub">实心是亲眼看到的，虚线框是从课标图推断的。推断只是提示，每次从档案重算。</div>
 <div class="legend">{legend}</div>
 <div class="map">{"".join(svg)}</div>
-<h2>关于他的猜测</h2><table>{beliefs}</table>
+<h2>错因</h2><table>{beliefs}</table>
 {f"<h2>待收回的卷子</h2><ul>{pending}</ul>" if pending else ""}
 <p class="note">课标节点与先修关系来自 cn-math-taxonomy（CC BY-NC 4.0）。箭头从先修指向后学，实线是硬依赖，虚线是软依赖；紫色点线把认知节点挂到相关的课标节点上。</p>
 </main></body></html>

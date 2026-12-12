@@ -128,7 +128,7 @@ b4 由题3 的混编题全对基本压住，仍留一组判别探针。**三处�
 
 ## 十、文件
 
-- `original-photo.jpg`：原题照片（未成年人素材，按发布边界不入库；仓库根 `.gitignore` 已排除整个 `/examples`）
+- `original-photo.jpg`：原题照片（未成年人素材，按发布边界不入库）
 - `worksheet.pdf` / `worksheet.html`：终版试卷（6 页）与源 HTML
 - `build_worksheet.mjs`：出卷脚本（图谱数据、真值函数、每题预测的答案来源）
 - `render/final-1..6.png`：终版逐页 QA 图

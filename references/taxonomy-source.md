@@ -8,7 +8,8 @@
 - 在线诊断：https://math.pansgo.com/diagnose/ （选题答题，答错沿先修边回溯）
 - 图谱浏览：https://math.pansgo.com/explore/
 - 许可：**CC BY-NC 4.0**——个人学习、教学、研究免费；商业使用（付费课程、付费 App、机构收费服务）需向作者单独授权。产物若涉商用，先向用户说明。
-- 规模（2026-11-10 查证）：数学 870 个知识点（小学 284 / 初中 315 / 高中 271）、数学先修边 1459+ 条、数学题库 3627 道；对齐人教版教材目录 + 《义务教育数学课程标准（2022 年版）》。
+- 规模：2026-11-10 查证时数学 870 个知识点（小学 284 / 初中 315 / 高中 271）、数学题库 3627 道；2026-12-12 复查，全库 4412 个点（数学四领域 883 个）、题库 17816 道，还在长。对齐人教版教材目录 + 《义务教育数学课程标准（2022 年版）》。
+- 测过的版本：2026-12-12 用 commit `a653382`（2026-12-11）跑通全部自测。上游会合并、删除节点并在 `data/id-aliases.json` 里留别名；`learner.py` 写档时会认出这些旧 id 并提示改挂到哪里。
 - 数据：`data/topics.json`（id/name/grade/chapter/description/mastery_criteria/diagnostic_question/standards；其中 mastery_criteria 是出卷范围的第一圈，脚本以「达标标准」列出）、`data/dependencies.json`（topicId/prerequisiteId/strength=hard|soft/reason）、`data/questions.json`（每点 4–5 道，分 basic / standard / challenge 档，带答案、解析与核验式；脚本列前 3 道）。
 - 克隆：`git clone --depth 1 https://github.com/xiaoyang111222/cn-math-taxonomy ~/workspace/.cn-math-taxonomy`
 - 用法定位：节点 id 与册次写进案例记录；hard 先修链是出题顺序的上限参考；题库可借作骨架层探针（测「技能会不会」），不能当误解层探针（理由见「看不见什么」）。
@@ -20,6 +21,7 @@
 - 规模（2026-11-10 查证）：1,858 个微主题（数学 578）、3,994 条先修边、教学研究记录 1,046 条（覆盖约 56% 节点）；只到小学学段（含少量 KS3）。节点分类型：CONCEPTUAL / PROCEDURAL / **REPRESENTATIONAL** / LANGUAGE / META，带年龄段、达成证据（evidence）与操作型测评提示（assessmentPrompt）。
 - 数据：`data/topics.json`、`data/dependencies.json`（同构）、`data/teaching-research.json`（records：topicId → pedagogy{summary, bestPractices, keyRepresentations, commonMisconceptions}，多条误解标注 IES 研究出处）。
 - 克隆：`git clone --depth 1 https://github.com/withmarbleapp/os-taxonomy ~/workspace/.os-taxonomy`
+- 测过的版本：commit `d0e6832`（2026-11-30）。
 - 用法定位：第二步顺手查——把概念译成英文名查对应节点（分数数轴类查 "Fractions on a number line" 这种表征节点），commonMisconceptions 作**候选误解清单**与孩子的推理链对照，bestPractices 作教学动作参考。候选不是结论：命中也要靠作答证据升格为假设，再靠卷子探针验。
 
 ## 可信度（两源同等对待）

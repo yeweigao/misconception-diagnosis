@@ -74,10 +74,10 @@ h1 b{color:var(--cyan);font-weight:700}
 .bel{border-top:1px solid rgba(255,255,255,.06);padding:8px 2px;cursor:pointer}
 .bel:first-child{border-top:none}
 .bel .st{font-size:11px;border-radius:4px;padding:1px 6px;margin-right:6px;font-weight:600}
-.st.猜测{background:rgba(255,255,255,.08);color:var(--mute)}
-.st.有支持{background:rgba(255,176,32,.16);color:#ffcf7d}
-.st.测实{background:rgba(255,81,72,.18);color:#ff8a82}
-.st.推翻,.st.已解决{background:rgba(47,232,168,.14);color:#7df0c2}
+.st.新错,.st.复发{background:rgba(255,81,72,.18);color:#ff8a82}
+.st.练习中{background:rgba(255,176,32,.16);color:#ffcf7d}
+.st.已掌握,.st.归档{background:rgba(47,232,168,.14);color:#7df0c2}
+.st.推翻{background:rgba(255,255,255,.08);color:var(--mute)}
 .bel .cl{font-size:13px;line-height:1.55}
 .bel .nx{font-size:12px;color:var(--mute);margin-top:3px}
 .bel.sel{background:rgba(110,231,255,.08);border-radius:6px}
@@ -141,13 +141,13 @@ h1 b{color:var(--cyan);font-weight:700}
     <div class="legend" id="legend"></div>
     <div class="sec">选中的节点</div>
     <div id="detail"><div class="empty">点击图里的任意一个点，看它是什么状态、有什么证据。<br>红点是已经确认有问题的地方，琥珀色是还存疑的，薄荷绿是已经会的，暗灰色是还没碰过的。</div></div>
-    <div class="sec">关于她的猜测（点一条，高亮它挂的节点）</div>
+    <div class="sec">__CHILD__ 的错因（点一条，高亮它挂的知识点）</div>
     <div id="beliefs"></div>
     <div class="sec">待收回的卷子</div>
     <div id="exps"></div>
     <div class="sec">说 明</div>
     <div style="font-size:12px;color:var(--mute);line-height:1.8">
-      图是 cn-math-taxonomy 的数学全图（870 个课标节点＋先修边），按年级从下往上排，紫色的是课标以下的认知节点。<br>
+      图是 cn-math-taxonomy 的数学全图（__NODES__ 个课标节点＋先修边），按年级从下往上排，紫色的是课标以下的认知节点。<br>
       实心亮点是亲眼看到的；暗一点的薄荷绿 / 琥珀 / 淡红是推断的——只是提示，不进档案。<br>
       每次档案更新后重新生成这一页，位置不变，亮起来的地方会越来越多。
     </div>

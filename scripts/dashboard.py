@@ -5,8 +5,8 @@
   python3 scripts/learner.py dashboard <孩子>   同上（learner.py 的子命令）
   learner.py add 之后也会自动刷一遍（刷不上只报一声，不挡写档）。
 
-图是 cn-math 数学全图（870 个课标节点＋先修边），不是 topics.json 里的 3421 个点——
-其余 2500 多点是语文、英语、科学等学科，不在本 skill 的范围。状态复用 learner_map.infer()，
+图是 cn-math 的数学全图（数学四领域的课标节点＋先修边，2026-12 实测 883 个），不是 topics.json 的全部——
+其余是语文、英语、科学等学科，不在本 skill 的范围。状态复用 learner_map.infer()，
 在全图上跑：亲眼看到的亮，推断的暗一档（与知识地图.html 的虚线框同理）。
 
 布局：年级×学期分层（往上是往高年级），层内按领域分扇区、按章节排角度，
@@ -88,7 +88,7 @@ def build_data(child: str) -> dict:
                 pos[i] = (r * math.cos(ang), y + 1.2 * jitter(i, "y"), r * math.sin(ang))
 
     # 认知节点：挂在锚点课标节点外侧，同一锚点扇形散开；
-    # 没锚点的（该猜测只挂了认知节点）放到已点亮的课标节点中心旁，不单独飘到天上
+    # 没锚点的（该错因只挂了认知节点）放到已点亮的课标节点中心旁，不单独飘到天上
     lit_curr = [pos[i] for i in observed if i in pos]
     lit_center = tuple(sum(p[k] for p in lit_curr) / len(lit_curr) for k in range(3)) if lit_curr else (0, 0, 0)
     cog = sorted({n for n in observed if not n.startswith("cn")} |
@@ -139,17 +139,17 @@ def build_data(child: str) -> dict:
             if a in index:
                 out_edges.append([index[n], index[a], 2])
 
+    states = learner.statuses(record)
     beliefs = [{
-        "id": b["id"], "claim": b["claim"], "status": b["status"],
-        "nodes": [n for n in b["nodes"] if n in index],
-        "next": b.get("next", ""),
-        "pro": sum(1 for e in b.get("evidence", []) if e.get("dir") == "支持"),
-        "con": sum(1 for e in b.get("evidence", []) if e.get("dir") == "反对"),
-    } for b in record["beliefs"]]
+        "id": b["id"], "claim": b["claim"], "status": states[b["id"]]["state"],
+        "nodes": [n for n in b.get("nodes", []) if n in index],
+        "next": f"{states[b['id']]['todo']}（{states[b['id']]['due']} 起）" if states[b["id"]]["todo"] else "",
+        "pro": states[b["id"]]["ok"], "con": states[b["id"]]["wrong"],
+    } for b in record["causes"]]
     experiments = [{
-        "id": e["id"], "date": e["date"], "title": e.get("title", ""),
-        "tests": e.get("tests", []), "status": e.get("status", ""),
-    } for e in record["experiments"]]
+        "id": e["id"], "date": e.get("date", ""), "title": e.get("title", ""),
+        "tests": e.get("causes", []), "status": e.get("status", ""),
+    } for e in record["papers"]]
     evidence = {n: s["why"][:4] for n, s in observed.items() if n in index}
     counts = Counter(n["st"] for n in nodes)
     return {
@@ -165,7 +165,8 @@ def build_dashboard(child: str, verbose: bool = True) -> Path:
     """生成（或刷新）孩子的 live 档案页，返回写出的文件。"""
     data = build_data(child)
     html = (ASSETS / "template.html").read_text(encoding="utf-8")
-    html = html.replace("__CHILD__", data["child"]).replace("__DATE__", data["generated"])
+    html = (html.replace("__CHILD__", data["child"]).replace("__DATE__", data["generated"])
+            .replace("__NODES__", str(sum(1 for n in data["nodes"] if n["kind"] == "c"))))
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     html = html.replace("<!--DATA-->", f"<script>window.GRAPH_DATA={payload};</script>")
     bundle = (ASSETS / "dashboard.bundle.js").read_text(encoding="utf-8")
@@ -174,8 +175,8 @@ def build_dashboard(child: str, verbose: bool = True) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html, encoding="utf-8")
     if verbose:
-        lit = sum(v for k, v in data["counts"].items() if k != "没碰过")
-        print(f"写出 {out}（{len(data['nodes'])} 个节点，点亮 {lit} 个）")
+        lit = sum(1 for n in data["nodes"] if n["obs"])
+        print(f"写出 {out}（{len(data['nodes'])} 个节点，亲眼看到 {lit} 个）")
     return out
 
 

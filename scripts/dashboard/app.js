@@ -1,4 +1,4 @@
-// 知识图谱 dashboard：cn-math 数学全图（870 点）+ 孩子的点亮状态，Three.js 3D。
+// 知识图谱 dashboard：cn-math 数学全图 + 孩子的点亮状态，Three.js 3D。
 // 数据来自 window.GRAPH_DATA（build_data.py 生成，build_html.py 内联进页面）。
 // 单文件、离线可开：three.js 经 esbuild 打包内联，不依赖 CDN。
 
@@ -30,7 +30,7 @@ const IMPORTANT_LABEL = null; // 保留常量名，避免旧引用报错；规�
 let labelsOn = true;
 const FILTERS = [
   ["全部", null],
-  ["已点亮", new Set(["看到会", "会·测实", "推断会"])],
+  ["已点亮", new Set(["问题·测实", "有问题", "存疑", "看到会", "会·测实"])],
   ["有问题", new Set(["有问题", "问题·测实", "可能受影响"])],
   ["存疑", new Set(["存疑", "上游待查"])],
   ["推断", new Set(["推断会", "上游待查", "可能受影响"])],
@@ -277,20 +277,22 @@ function flyReset() {
   };
 }
 
-// ── UI：统计、图例、筛选、猜测、卷子 ──
-const litCount = ["看到会", "会·测实", "推断会"].reduce((a, s) => a + (D.counts[s] || 0), 0);
+// ── UI：统计、图例、筛选、错因、卷子 ──
+const litCount = nodes.filter((n) => n.obs).length;   // 只算亲眼看到的：推断不当头条
+const inferredCount = ["推断会", "上游待查", "可能受影响"].reduce((a, s) => a + (D.counts[s] || 0), 0);
 const probCount = ["有问题", "问题·测实"].reduce((a, s) => a + (D.counts[s] || 0), 0);
 const doubtCount = D.counts["存疑"] || 0;
 const pendingExps = D.experiments.filter((e) => e.status !== "已回收");
 $("stats").innerHTML =
-  `<span class="chip" id="chipLit" style="cursor:pointer" title="飞到点亮的地方"><b class="mint">${litCount}</b>已点亮</span>` +
+  `<span class="chip" id="chipLit" style="cursor:pointer" title="飞到点亮的地方"><b class="mint">${litCount}</b>亲眼看到</span>` +
+  `<span class="chip"><b>${inferredCount}</b>推断</span>` +
   `<span class="chip"><b class="red">${probCount}</b>有问题</span>` +
   `<span class="chip"><b class="amber">${doubtCount}</b>存疑</span>` +
   `<span class="chip"><b class="cyan">${pendingExps.length}</b>卷子待收回</span>`;
 {
   const litCenter = new THREE.Vector3();
   let litN = 0;
-  nodes.forEach((n, i) => { if (STATE[n.st].lit) { litCenter.add(pos[i]); litN++; } });
+  nodes.forEach((n, i) => { if (n.obs) { litCenter.add(pos[i]); litN++; } });
   litCenter.divideScalar(Math.max(litN, 1));
   $("chipLit").onclick = () => flyTo(litCenter, span * 0.22);
 }
@@ -318,7 +320,7 @@ $("togglePanel").onclick = () => $("panel").classList.toggle("hidden");
 $("hidePanel").onclick = () => $("panel").classList.add("hidden");
 
 const beliefById = new Map(D.beliefs.map((b) => [b.id, b]));
-const BELIEF_ORDER = { "测实": 0, "有支持": 1, "猜测": 2, "已解决": 3, "推翻": 4 };
+const BELIEF_ORDER = { "复发": 0, "新错": 1, "练习中": 2, "已掌握": 3, "归档": 4, "推翻": 5 };
 const belWrap = $("beliefs");
 [...D.beliefs].sort((a, b) => BELIEF_ORDER[a.status] - BELIEF_ORDER[b.status]).forEach((b) => {
   const div = document.createElement("div");
@@ -334,7 +336,7 @@ const belWrap = $("beliefs");
   belWrap.appendChild(div);
 });
 $("exps").innerHTML = pendingExps.length
-  ? pendingExps.map((e) => `<div class="exp"><b>${e.date}《${e.title}》</b><br>检验 ${e.tests.join("、")}</div>`).join("")
+  ? pendingExps.map((e) => `<div class="exp"><b>${e.date}《${e.title}》</b><br>错因 ${e.tests.join("、")}</div>`).join("")
   : `<div class="exp">没有待收回的卷子。</div>`;
 
 // 搜索
@@ -376,7 +378,7 @@ function selectNode(i, { fly: doFly = false } = {}) {
   const related = D.beliefs.filter((b) => b.nodes.includes(n.id));
   const ev = D.evidence[n.id] || [];
   const evHtml = ev.map((w) => {
-    const m = w.match(/^(b\d+)·/);
+    const m = w.match(/^([^·]+)·/);
     const b = m && beliefById.get(m[1]);
     return b ? `<div>· ${b.id}（${b.status}）：${b.claim}</div>` : `<div>· ${w}</div>`;
   }).join("");
@@ -388,7 +390,7 @@ function selectNode(i, { fly: doFly = false } = {}) {
     `<span class="badge ${famClass(n.st)}">${n.st}</span>` +
     `<div class="ev">${n.obs ? "亲眼看到的，有证据。" : "推断的：只是提示，不进档案。"}` +
     (evHtml ? `<div style="margin-top:6px"><b>证据</b>${evHtml}</div>` : "") +
-    (relHtml ? `<div style="margin-top:6px"><b>相关猜测</b>${relHtml}</div>` : "") +
+    (relHtml ? `<div style="margin-top:6px"><b>相关错因</b>${relHtml}</div>` : "") +
     `</div>` +
     `<div class="btns">` +
     `<button class="abtn" id="btnUp">上游链</button>` +

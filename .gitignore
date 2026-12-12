@@ -5,6 +5,10 @@ fonts/
 /Claude outputs
 
 # 范例目录只收案例记录与出卷脚本；出卷产物与孩子的原始素材不入库
+examples/*/*-学生卷.html
+examples/*/*-学生卷.pdf
+examples/*/*-答案.html
+examples/*/*-答案.pdf
 examples/*/worksheet.html
 examples/*/worksheet.pdf
 examples/*/original-photo.*
@@ -13,3 +17,6 @@ examples/*/render/
 # 本地试跑，不是范例
 /examples/unit-fraction-1-4/
 /examples/fraction-1-11/CASE-1.md
+
+# 重打 dashboard bundle 时装的依赖
+scripts/dashboard/node_modules/
